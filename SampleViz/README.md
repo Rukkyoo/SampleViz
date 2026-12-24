@@ -1,6 +1,6 @@
 # SampleViz
 
-Visualize how songs sample, interpolate and parody each other. Add an original song and the tracks built on it, explore them as an interactive graph, and ask an AI music historian about the connections.
+Visualize how songs sample, interpolate and parody each other. Add an original song and the tracks built on it, keep going with the songs built on those, explore the family tree or its timeline, share it with a public link, and ask an AI music historian about the connections.
 
 Built with React, Vite, Tailwind CSS and React Flow, with API routes that run as Vercel Functions, MongoDB for storage and Gemini for the historian.
 
@@ -36,15 +36,16 @@ On Vercel, add the same settings as environment variables. The Spotify values ar
 
 ## Where things are
 
-- `src/pages`: Home, Create, My Viz and the 404 page
+- `src/pages`: Home, Create, My Viz, shared graphs and the 404 page
 - `src/components/lightswind`: third-party UI components, not linted
-- `api`: the login, chat and visualization routes, used both on Vercel and by `npm run dev`
+- `api`: the login, chat, visualization and sharing routes, used both on Vercel and by `npm run dev`
 - `tests`: automated tests
 
 ## Good to know
 
 - Anyone can create and explore a graph. Saving it needs a Google login; until then it only lasts as long as the browser tab.
 - Any song in a graph can have songs built on it, up to 50 connected songs per graph. The timeline uses each song's year, which can be edited because Spotify sometimes gives the year of a reissue.
+- A saved graph can get a public link (`/g/...`) with a preview image. Turning the link off stops the page right away; the image can stay in Vercel's cache for up to 5 minutes, and apps where the link was posted may keep their own copy.
 - Graphs saved before accounts existed move into an account the first time someone logs in from the same browser.
 - Login works on the live site and at `http://localhost:5173`, not on Vercel preview deployments, because Google only accepts registered addresses.
 - The historian allows 20 questions per visitor every 10 minutes. The count is kept in each server's memory, so for a firm limit add a rate-limit rule for `/api/chat` in the Vercel Firewall.

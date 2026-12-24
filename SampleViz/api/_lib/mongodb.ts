@@ -23,6 +23,8 @@ export interface VisualizationDoc {
   ownerId: string;
   original: Omit<StoredSong, "id" | "relationshipType">;
   connectedSongs: StoredSong[];
+  // Set while the graph has a public link. It is random and separate from _id, so a link can be switched off.
+  shareId?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -30,7 +32,7 @@ export interface VisualizationDoc {
 declare global {
   // Reused across hot reloads in dev and across invocations of a warm serverless instance.
   var _sampleVizMongo: MongoClient | undefined;
-  var _sampleVizIndexes: Promise<string> | undefined;
+  var _sampleVizIndexes: Promise<string[]> | undefined;
 }
 
 // The driver connects on the first query, and tries again on the next one if that fails.
@@ -46,7 +48,10 @@ export function getDb(): Db {
 
 export async function getVisualizations(): Promise<Collection<VisualizationDoc>> {
   const collection = getDb().collection<VisualizationDoc>("visualizations");
-  globalThis._sampleVizIndexes ??= collection.createIndex({ ownerId: 1, createdAt: -1 });
+  globalThis._sampleVizIndexes ??= collection.createIndexes([
+    { key: { ownerId: 1, createdAt: -1 } },
+    { key: { shareId: 1 }, unique: true, sparse: true },
+  ]);
   await globalThis._sampleVizIndexes.catch((error) => {
     // Let the next request retry instead of remembering the failure forever.
     globalThis._sampleVizIndexes = undefined;

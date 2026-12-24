@@ -68,5 +68,17 @@ export function toClient(doc: VisualizationDoc) {
     original: { id: doc._id, ...doc.original },
     connectedSongs: doc.connectedSongs,
     createdAt: doc.createdAt.toISOString(),
+    shareId: doc.shareId,
   };
+}
+
+// What anyone with the link may see: the songs, but not the graph's own id, its owner or its dates.
+export function toPublic(doc: VisualizationDoc) {
+  return { original: { id: "original", ...doc.original }, connectedSongs: doc.connectedSongs };
+}
+
+// Vercel passes a [segment] or a rewritten path as a query parameter; the local dev server only has the path.
+export function idFrom(request: Request) {
+  const url = new URL(request.url);
+  return url.searchParams.get("id") ?? decodeURIComponent(url.pathname.split("/").pop() ?? "");
 }

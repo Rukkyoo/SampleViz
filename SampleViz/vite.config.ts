@@ -9,6 +9,10 @@ import type { ReadableStream } from 'node:stream/web'
 const devApiRoutes = [
   { pattern: /^\/api\/auth\/./, file: '/api/auth.ts' },
   { pattern: /^\/api\/visualizations\/claim$/, file: '/api/visualizations/claim.ts' },
+  { pattern: /^\/api\/visualizations\/share$/, file: '/api/visualizations/share.ts' },
+  { pattern: /^\/api\/shared\/image$/, file: '/api/shared/image.ts' },
+  { pattern: /^\/api\/shared\/[^/]+$/, file: '/api/shared/[id].ts' },
+  { pattern: /^\/g\/[^/]+$/, file: '/api/share-page.ts' },
   { pattern: /^\/api\/chat\/?$/, file: '/api/chat.ts' },
   { pattern: /^\/api\/visualizations\/?$/, file: '/api/visualizations/index.ts' },
   { pattern: /^\/api\/visualizations\/[^/]+$/, file: '/api/visualizations/[id].ts' },
@@ -31,7 +35,7 @@ export default defineConfig(({ mode }) => {
         name: 'api-routes-dev',
         configureServer(server) {
           server.middlewares.use(async (req, res, next) => {
-            const url = new URL(req.url ?? '/', 'http://localhost');
+            const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
             const route = devApiRoutes.find((r) => r.pattern.test(url.pathname));
             if (!route) return next();
             try {

@@ -1,12 +1,6 @@
 import { getVisualizations } from "../_lib/mongodb.js";
 import { getUserId } from "../_lib/auth.js";
-import { json, loginRequired, serverError, toClient } from "../_lib/http.js";
-
-function idFrom(request: Request) {
-  const url = new URL(request.url);
-  // Vercel passes the [id] segment as a query parameter; the local dev server only has the path.
-  return url.searchParams.get("id") ?? decodeURIComponent(url.pathname.split("/").pop() ?? "");
-}
+import { idFrom, json, loginRequired, serverError, toClient } from "../_lib/http.js";
 
 // GET /api/visualizations/:id: one of the caller's visualizations.
 export async function GET(request: Request) {

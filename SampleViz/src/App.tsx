@@ -7,6 +7,7 @@ import "./App.css";
 
 const CreatePage = lazy(() => import("./pages/create"));
 const MyVizPage = lazy(() => import("./pages/myViz"));
+const SharedPage = lazy(() => import("./pages/shared"));
 
 // A data router, because the Create page needs useBlocker to ask before losing a half-filled form.
 const router = createBrowserRouter([
@@ -16,6 +17,7 @@ const router = createBrowserRouter([
       { path: "/", element: <HomePage /> },
       { path: "/create", element: <CreatePage /> },
       { path: "/my-viz", element: <MyVizPage /> },
+      { path: "/g/:shareId", element: <SharedPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],
   },

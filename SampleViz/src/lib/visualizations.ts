@@ -1,6 +1,6 @@
 import type { SavedVizPayload } from "../types/song";
 
-export type SavedViz = SavedVizPayload & { createdAt: string };
+export type SavedViz = SavedVizPayload & { createdAt: string; shareId?: string };
 
 const OWNER_KEY = "sampleviz_owner_id";
 const LEGACY_KEY = "musicPayload";
@@ -41,6 +41,20 @@ export async function saveVisualization(payload: SavedVizPayload): Promise<Saved
 
 export async function deleteVisualization(id: string): Promise<void> {
   await request<void>(`/api/visualizations/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+// Turns the public link on or off, and returns its id while it is on.
+export async function setShared(id: string, shared: boolean): Promise<string | undefined> {
+  const { shareId } = await request<{ shareId: string | null }>("/api/visualizations/share", {
+    method: "POST",
+    body: JSON.stringify({ id, shared }),
+  });
+  return shareId ?? undefined;
+}
+
+export async function getSharedVisualization(shareId: string): Promise<SavedVizPayload> {
+  const { visualization } = await request<{ visualization: SavedVizPayload }>(`/api/shared/${encodeURIComponent(shareId)}`);
+  return visualization;
 }
 
 // Before there were accounts, this browser had a random id that owned its graphs. Hand them to the account.

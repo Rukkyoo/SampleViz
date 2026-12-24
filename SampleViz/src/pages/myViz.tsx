@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ArrowRight, Plus } from "lucide-react";
+import { ArrowRight, Plus, Share2 } from "lucide-react";
 import type { SavedVizPayload } from "../types/song";
 import { useDocumentTitle } from "../hooks/use-document-title";
 import {
@@ -9,9 +9,11 @@ import {
     importLocalVisualizations,
     listVisualizations,
     saveVisualization,
+    setShared,
     type SavedViz,
 } from "../lib/visualizations";
 import { GraphViewer } from "../components/graph-viewer";
+import { ShareDialog } from "../components/share-dialog";
 import { VizCard, VizCardSkeleton } from "../components/viz-card";
 import { MiniGraph } from "../components/landing/MiniGraph";
 import { RelationshipLegend } from "../components/landing/Relationship";
@@ -28,11 +30,12 @@ interface UnsavedState {
     onSave: () => void;
 }
 
-function GraphWindow({ payload, onClose, unsaved, onChange }: {
+function GraphWindow({ payload, onClose, unsaved, onChange, onShare }: {
     payload: SavedVizPayload;
     onClose: () => void;
     unsaved?: UnsavedState;
     onChange?: (payload: SavedVizPayload) => Promise<void>;
+    onShare?: () => void;
 }) {
     // Move focus into the window while it is open, and back to where it was afterwards.
     const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -78,6 +81,16 @@ function GraphWindow({ payload, onClose, unsaved, onChange }: {
                             {unsaved.isSaving ? "Saving…" : unsaved.isLoggedIn ? "Save graph" : "Log in to save"}
                         </button>
                     </div>
+                )}
+                {onShare && (
+                    <button
+                        type="button"
+                        onClick={onShare}
+                        className="ml-auto mr-2 flex cursor-pointer items-center gap-2 rounded-full border border-slate-600 px-4 py-2 text-xs font-semibold text-slate-200 transition-colors hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 sm:mr-4 sm:text-sm"
+                    >
+                        <Share2 size={16} aria-hidden="true" />
+                        Share
+                    </button>
                 )}
                 <button
                     ref={closeButtonRef}
@@ -194,10 +207,19 @@ export default function MyVizPage() {
     // While a new graph is on its way to the account, a change to it would be lost.
     const isBeingSaved = isDraftOpen && (isSavingDraft || (userId !== null && isLoading));
 
+    // The graph whose share dialog is open.
+    const [sharingId, setSharingId] = useState<string | null>(null);
+    const handleShare = async (id: string, shared: boolean) => {
+        const shareId = await setShared(id, shared);
+        setLoaded((now) => now && { ...now, payloads: now.payloads.map((p) => (p.original.id === id ? { ...p, shareId } : p)) });
+    };
+
     const handleDelete = async (payload: SavedViz) => {
         const confirmed = await confirm({
             title: `Delete "${payload.original.songTitle}"?`,
-            description: "This deletes the graph and its connections for good.",
+            description: payload.shareId
+                ? "This deletes the graph for good, and its public link stops working."
+                : "This deletes the graph and its connections for good.",
             confirmLabel: "Delete graph",
         });
         if (!confirmed) return;
@@ -313,8 +335,16 @@ export default function MyVizPage() {
                     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4">
                         <GraphWindow key={selectedPayload.original.id} payload={selectedPayload} onClose={closeGraph}
                             onChange={isBeingSaved ? undefined : handleChange}
+                            onShare={requestedPayload ? () => setSharingId(requestedPayload.original.id) : undefined}
                             unsaved={isDraftOpen ? { isLoggedIn: Boolean(userId), isSaving: isSavingDraft || isLoading, onSave: saveDraft } : undefined}
                         />
+                        {requestedPayload && sharingId === requestedPayload.original.id && (
+                            <ShareDialog
+                                shareId={requestedPayload.shareId}
+                                onChange={(shared) => handleShare(requestedPayload.original.id, shared)}
+                                onClose={() => setSharingId(null)}
+                            />
+                        )}
                     </div>
                 )}
             </section>

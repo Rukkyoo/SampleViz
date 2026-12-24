@@ -5,8 +5,11 @@ import { POST } from "../api/chat.ts";
 import { DELETE as deleteOne, GET as getOne } from "../api/visualizations/[id].ts";
 import { POST as claim } from "../api/visualizations/claim.ts";
 import { GET as list, POST as save } from "../api/visualizations/index.ts";
-import { visualizationInput } from "../api/_lib/http.ts";
+import { POST as share } from "../api/visualizations/share.ts";
+import { toPublic, visualizationInput } from "../api/_lib/http.ts";
+import type { VisualizationDoc } from "../api/_lib/mongodb.ts";
 import { secondsUntilAllowed } from "../api/_lib/rate-limit.ts";
+import { withShareMeta } from "../api/_lib/share-meta.ts";
 import { countGenerations, layOutTimeline, layOutTree, withDescendants } from "../src/lib/family-tree.ts";
 import type { SavedVizPayload } from "../src/types/song.ts";
 import { getSpotifyTrackId } from "../src/lib/spotify.ts";
@@ -80,6 +83,26 @@ test("both layouts place every song without overlaps, and the timeline runs from
   assert.deepEqual(columns.map((column) => column.x), columns.map((column) => column.x).sort((a, b) => a - b));
 });
 
+const doc = (songTitle: string): VisualizationDoc => ({
+  _id: "private-id", ownerId: "private-owner", shareId: "s".repeat(22), createdAt: new Date(0), updatedAt: new Date(5),
+  original: { spotifyUrl: "", artistName: "A$AP", songTitle }, connectedSongs: [connected("a")],
+});
+
+test("a public graph doesn't reveal its owner or its real id", () => {
+  assert.doesNotMatch(JSON.stringify(toPublic(doc("Song"))), /private|createdAt|shareId/);
+});
+
+test("link previews replace the site's own tags and can't inject HTML", () => {
+  const index = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const html = withShareMeta(index, doc(`$& $' "><script>alert(1)</script>`), "https://site.test", "s".repeat(22));
+  assert.doesNotMatch(html, /<script>alert/);
+  assert.match(html, /<title>\$&#38; \$&#39; &#34;&#62;&#60;script/);
+  for (const tag of ["<title>", 'name="description"', 'property="og:title"', 'property="og:image"', 'name="twitter:card"']) {
+    assert.equal(html.split(tag).length, 2, tag);
+  }
+  assert.match(html, /src="\/src\/main.tsx"/);
+});
+
 test("the rate limit blocks the 21st request, per client, until the window ends", () => {
   const now = 1_000_000;
   for (let i = 0; i < 20; i++) assert.equal(secondsUntilAllowed("limit-test", now), 0);
@@ -120,14 +143,16 @@ test("graphs can't be saved, read, deleted or claimed without logging in", async
   assert.equal((await save(new Request(url, { method: "POST", body: "{}", headers }))).status, 401);
   assert.equal((await getOne(new Request(`${url}/abc`, { headers }))).status, 401);
   assert.equal((await deleteOne(new Request(`${url}/abc`, { method: "DELETE", headers }))).status, 401);
+  assert.equal((await share(new Request(`${url}/share`, { method: "POST", body: "{}", headers }))).status, 401);
   assert.equal((await claim(new Request(`${url}/claim`, { method: "POST", body: "{}", headers }))).status, 401);
 });
 
 test("the Vercel rewrites send pages to the app, logins to the auth route, and leave the rest of the API alone", () => {
   const { rewrites } = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
   const destinationOf = (path: string) =>
-    rewrites.find((rule: { source: string }) => new RegExp(`^${rule.source}$`).test(path))?.destination;
+    rewrites.find((rule: { source: string }) => new RegExp(`^${rule.source.replace(":id", "[^/]+")}$`).test(path))?.destination;
   for (const path of ["/", "/create", "/my-viz"]) assert.equal(destinationOf(path), "/index.html");
   for (const path of ["/api/auth/get-session", "/api/auth/callback/google"]) assert.equal(destinationOf(path), "/api/auth");
-  for (const path of ["/api/chat", "/api/visualizations", "/api/visualizations/abc"]) assert.equal(destinationOf(path), undefined);
+  assert.equal(destinationOf("/g/abc")?.split("?")[0], "/api/share-page");
+  for (const path of ["/api/shared/abc", "/api/shared/image", "/api/visualizations/share", "/api/chat", "/api/visualizations", "/api/visualizations/abc"]) assert.equal(destinationOf(path), undefined);
 });
