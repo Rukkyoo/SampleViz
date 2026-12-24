@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useBlocker, useNavigate, useSearchParams } from "react-router";
+import { useDocumentTitle } from "../hooks/use-document-title";
 import { Button } from "../components/lightswind/button";
 import {
   Card,
@@ -9,8 +11,29 @@ import {
 } from "../components/lightswind/card";
 import { Input } from "../components/lightswind/input";
 import type { SongEntry, RelationshipType, SavedVizPayload } from "../types/song";
-import { getSpotifyTrackId, getTrackDetails, getAccessToken } from "../lib/spotify";
+import { getSpotifyTrackId, getTrackDetails } from "../lib/spotify";
+import { ApiError, saveVisualization } from "../lib/visualizations";
+import { authClient } from "../lib/auth-client";
+import { getDraft, setDraft } from "../lib/draft";
+import { readSession, writeSession } from "../lib/session-store";
+import { useConfirm } from "../hooks/use-confirm";
+import { toast } from "../hooks/use-toast";
 import { FaSpinner, FaCompactDisc } from "react-icons/fa";
+
+// What a Spotify lookup fills in, apart from the title and artist.
+type TrackMetadata = Pick<SongEntry, "albumName" | "albumArtUrl" | "releaseYear" | "durationMs" | "spotifyId">;
+
+const noMetadata: TrackMetadata = {
+  albumName: undefined,
+  albumArtUrl: undefined,
+  releaseYear: undefined,
+  durationMs: undefined,
+  spotifyId: undefined,
+};
+
+// The server accepts at most this many connected songs per visualization.
+const MAX_CONNECTED_SONGS = 50;
+const ORIGINAL = "original";
 
 const createSongEntry = (): SongEntry => ({
   id: crypto.randomUUID(),
@@ -20,22 +43,70 @@ const createSongEntry = (): SongEntry => ({
   songTitle: "",
 });
 
-export default function CreatePage() {
-  const [originalUrl, setOriginalUrl] = useState("");
-  const [originalArtist, setOriginalArtist] = useState("");
-  const [originalTitle, setOriginalTitle] = useState("");
-  const [isOriginalLoading, setIsOriginalLoading] = useState(false);
-  const [originalMetadata, setOriginalMetadata] = useState<{
-    albumName?: string;
-    albumArtUrl?: string;
-    releaseYear?: string;
-    durationMs?: number;
-    popularity?: number;
-    spotifyId?: string;
-  }>({});
+const FORM_KEY = "sampleviz_create_form";
 
-  const [connectedSongs, setConnectedSongs] = useState<SongEntry[]>([createSongEntry()]);
-  const [songLoadingStates, setSongLoadingStates] = useState<Record<string, boolean>>({});
+interface StoredForm {
+  originalUrl: string;
+  originalArtist: string;
+  originalTitle: string;
+  originalMetadata: TrackMetadata;
+  connectedSongs: SongEntry[];
+}
+
+const hasDetails = (song: SongEntry) => Boolean(song.spotifyUrl.trim() || song.songTitle.trim() || song.artistName.trim());
+
+export default function CreatePage() {
+  // Left over from before a reload or a login, so nothing has to be typed again.
+  const [restored] = useState(() => readSession<StoredForm>(FORM_KEY));
+  const [originalUrl, setOriginalUrl] = useState(restored?.originalUrl ?? "");
+  const [originalArtist, setOriginalArtist] = useState(restored?.originalArtist ?? "");
+  useDocumentTitle("Create a graph: SampleViz");
+  const [searchParams] = useSearchParams();
+  // Landing page examples prefill the original song title via ?q=
+  const [originalTitle, setOriginalTitle] = useState(() => restored?.originalTitle ?? searchParams.get("q") ?? "");
+  const [originalMetadata, setOriginalMetadata] = useState<TrackMetadata>(restored?.originalMetadata ?? {});
+
+  const [connectedSongs, setConnectedSongs] = useState<SongEntry[]>(() => restored?.connectedSongs ?? [createSongEntry()]);
+  // Both are keyed by connected song id, or ORIGINAL for the original song.
+  const [lookupLoading, setLookupLoading] = useState<Record<string, boolean>>({});
+  const [linkErrors, setLinkErrors] = useState<Record<string, string>>({});
+  const latestUrl = useRef<Record<string, string>>({});
+  const [isSaving, setIsSaving] = useState(false);
+  const navigate = useNavigate();
+  const confirm = useConfirm();
+  const { data: session, isPending: isSessionPending } = authClient.useSession();
+
+  // A title that only came from a landing page example isn't the visitor's own work.
+  const isDirty =
+    Boolean(originalUrl.trim() || originalArtist.trim()) ||
+    originalTitle.trim() !== (searchParams.get("q") ?? "").trim() ||
+    connectedSongs.length > 1 ||
+    connectedSongs.some(hasDetails);
+
+  useEffect(() => {
+    const form: StoredForm = { originalUrl, originalArtist, originalTitle, originalMetadata, connectedSongs };
+    writeSession(FORM_KEY, isDirty ? form : null);
+  }, [isDirty, originalUrl, originalArtist, originalTitle, originalMetadata, connectedSongs]);
+
+  // Ask before another page replaces a half-filled form, unless it was just turned into a graph.
+  const isSubmitted = useRef(false);
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      isDirty && !isSubmitted.current && currentLocation.pathname !== nextLocation.pathname,
+  );
+  useEffect(() => {
+    if (blocker.state !== "blocked") return;
+    confirm({
+      title: "Leave without creating your graph?",
+      description: "The songs you've filled in will be lost.",
+      confirmLabel: "Leave page",
+      cancelLabel: "Keep editing",
+    }).then((confirmed) => {
+      if (!confirmed) return blocker.reset();
+      writeSession(FORM_KEY, null);
+      blocker.proceed();
+    });
+  }, [blocker, confirm]);
 
   const totalCounts = connectedSongs.reduce(
     (counts, song) => {
@@ -45,70 +116,70 @@ export default function CreatePage() {
     { sample: 0, interpolation: 0, parody: 0 } as Record<RelationshipType, number>,
   );
 
-  // Fetch track metadata when pasting URL (Original Song)
-  const handleOriginalUrlFetch = async (url: string) => {
+  // Fill in a song's details from its Spotify link. `apply` gets the metadata that belongs to the current
+  // link (cleared while there is none), plus the title and artist once the track is found.
+  const lookUpTrack = async (
+    key: string,
+    url: string,
+    apply: (details: TrackMetadata & { artistName?: string; songTitle?: string }) => void,
+  ) => {
+    latestUrl.current[key] = url;
+    setLinkErrors((prev) => ({ ...prev, [key]: "" }));
+    apply(noMetadata);
+
     const trackId = getSpotifyTrackId(url);
+    setLookupLoading((prev) => ({ ...prev, [key]: trackId !== null }));
     if (!trackId) return;
 
-    setIsOriginalLoading(true);
+    // The link may change again while a lookup is running; only the latest one counts.
+    const isCurrent = () => latestUrl.current[key] === url;
     try {
       const track = await getTrackDetails(trackId);
-      setOriginalArtist(track.artists.map((a) => a.name).join(", "));
-      setOriginalTitle(track.name);
-      setOriginalMetadata({
+      if (!isCurrent()) return;
+      apply({
+        artistName: track.artists.map((a) => a.name).join(", "),
+        songTitle: track.name,
         albumName: track.album?.name,
         albumArtUrl: track.album?.images?.[1]?.url || track.album?.images?.[0]?.url,
         releaseYear: track.album?.release_date?.substring(0, 4),
         durationMs: track.duration_ms,
-        popularity: track.popularity,
         spotifyId: track.id,
       });
     } catch (err) {
-      console.error("Error fetching original track details:", err);
+      console.error("Error fetching track details:", err);
+      if (!isCurrent()) return;
+      setLinkErrors((prev) => ({
+        ...prev,
+        [key]: "Couldn't load that track from Spotify. Check the link, or type the title and artist yourself.",
+      }));
     } finally {
-      setIsOriginalLoading(false);
+      if (isCurrent()) setLookupLoading((prev) => ({ ...prev, [key]: false }));
     }
   };
 
-  // Fetch track metadata when pasting URL (Connected Song)
-  const handleConnectedUrlFetch = async (id: string, url: string) => {
-    const trackId = getSpotifyTrackId(url);
-    if (!trackId) return;
+  const handleOriginalUrl = (url: string) => {
+    setOriginalUrl(url);
+    lookUpTrack(ORIGINAL, url, ({ artistName, songTitle, ...metadata }) => {
+      if (artistName !== undefined) setOriginalArtist(artistName);
+      if (songTitle !== undefined) setOriginalTitle(songTitle);
+      setOriginalMetadata(metadata);
+    });
+  };
 
-    setSongLoadingStates((prev) => ({ ...prev, [id]: true }));
-    try {
-      const track = await getTrackDetails(trackId);
-      const artist = track.artists.map((a) => a.name).join(", ");
-      const title = track.name;
-      const albumName = track.album?.name;
-      const albumArtUrl = track.album?.images?.[1]?.url || track.album?.images?.[0]?.url;
-      const releaseYear = track.album?.release_date?.substring(0, 4);
-      const durationMs = track.duration_ms;
-      const popularity = track.popularity;
-      const spotifyId = track.id;
+  const handleConnectedUrl = (id: string, url: string) => {
+    handleSongChange(id, "spotifyUrl", url);
+    lookUpTrack(id, url, (details) =>
+      setConnectedSongs((current) => current.map((song) => (song.id === id ? { ...song, ...details } : song))),
+    );
+  };
 
-      setConnectedSongs((current) =>
-        current.map((song) =>
-          song.id === id
-            ? {
-              ...song,
-              artistName: artist,
-              songTitle: title,
-              albumName,
-              albumArtUrl,
-              releaseYear,
-              durationMs,
-              popularity,
-              spotifyId,
-            }
-            : song,
-        ),
-      );
-    } catch (err) {
-      console.error("Error fetching connected track details:", err);
-    } finally {
-      setSongLoadingStates((prev) => ({ ...prev, [id]: false }));
-    }
+  // Checked when leaving the field, so nobody is told off halfway through typing.
+  const checkLink = (key: string, url: string) => {
+    if (!url.trim() || getSpotifyTrackId(url)) return;
+    setLinkErrors((prev) => ({
+      ...prev,
+      [key]: "That isn't a Spotify track link. It should look like https://open.spotify.com/track/...",
+    }));
   };
 
   const handleSongChange = (id: string, field: keyof SongEntry, value: string) => {
@@ -127,12 +198,22 @@ export default function CreatePage() {
     setConnectedSongs((current) => [...current, createSongEntry()]);
   };
 
-  const removeSong = (id: string) => {
+  const removeSong = async (id: string) => {
+    const song = connectedSongs.find((entry) => entry.id === id);
+    if (song && hasDetails(song)) {
+      const confirmed = await confirm({
+        title: `Remove ${song.songTitle.trim() ? `"${song.songTitle.trim()}"` : "this song"}?`,
+        description: "The details you filled in for it will be lost.",
+        confirmLabel: "Remove song",
+      });
+      if (!confirmed) return;
+    }
     setConnectedSongs((current) => current.filter((song) => song.id !== id));
   };
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isSaving) return;
     const payload: SavedVizPayload = {
       original: {
         id: crypto.randomUUID(),
@@ -143,32 +224,47 @@ export default function CreatePage() {
       },
       connectedSongs,
     };
-    let list: SavedVizPayload[] = [];
-    const stored = localStorage.getItem("musicPayload");
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed)) {
-          list = parsed;
-        } else if (parsed && typeof parsed === "object") {
-          list = [parsed];
-        }
-      } catch {
-        // ignore
-      }
-    }
-    list.push(payload);
-    localStorage.setItem("musicPayload", JSON.stringify(list));
 
-    setOriginalUrl("");
-    setOriginalArtist("");
-    setOriginalTitle("");
-    setOriginalMetadata({});
-    setConnectedSongs([createSongEntry()]);
+    const finish = (openId?: string) => {
+      isSubmitted.current = true;
+      writeSession(FORM_KEY, null);
+      navigate(openId ? `/my-viz?open=${encodeURIComponent(openId)}` : "/my-viz");
+    };
+
+    // Without an account the graph opens unsaved, and My Viz offers to log in and save it.
+    const openUnsaved = async () => {
+      if (getDraft()) {
+        const confirmed = await confirm({
+          title: "Replace your unsaved graph?",
+          description: "You already have a graph that isn't saved. Creating this one deletes it. Log in first to keep both.",
+          confirmLabel: "Replace it",
+        });
+        if (!confirmed) return;
+      }
+      setDraft(payload);
+      finish();
+    };
+
+    // Keep the form filled in if the save fails, so nothing has to be typed again.
+    setIsSaving(true);
+    try {
+      if (!session && !isSessionPending) return await openUnsaved();
+      const saved = await saveVisualization(payload);
+      finish(saved.original.id);
+    } catch (error) {
+      // The login ended since this page was opened.
+      if (error instanceof ApiError && error.status === 401) return await openUnsaved();
+      toast.destructive({
+        title: "Couldn't save your visualization",
+        description: error instanceof Error ? error.message : "Check your connection and try again.",
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="min-h-screen bg-slate-950 text-slate-100">
       <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
         <div className="grid gap-10 xl:grid-cols-[1.55fr_0.95fr]">
           <div className="space-y-8">
@@ -197,22 +293,21 @@ export default function CreatePage() {
                     <div className="grid gap-4">
                       <div className="grid gap-2">
                         <label htmlFor="original-spotify-url" className="text-sm font-medium text-slate-200 flex items-center gap-2">
-                          Spotify URL {isOriginalLoading && <FaSpinner className="animate-spin text-cyan-400 text-xs" />}
+                          Spotify URL {lookupLoading[ORIGINAL] && <FaSpinner className="animate-spin text-cyan-400 text-xs" />}
                         </label>
-                        <div className="relative">
+                        <div className="relative" onBlur={() => checkLink(ORIGINAL, originalUrl)}>
                           <Input
                             id="original-spotify-url"
                             value={originalUrl}
-                            onChange={(event) => {
-                              const val = event.target.value;
-                              setOriginalUrl(val);
-                              handleOriginalUrlFetch(val);
-                            }}
+                            onChange={(event) => handleOriginalUrl(event.target.value)}
+                            aria-invalid={Boolean(linkErrors[ORIGINAL])}
+                            aria-describedby="original-spotify-url-error"
                             placeholder="https://open.spotify.com/track/..."
                             autoComplete="off"
                             required
                           />
                         </div>
+                        <p id="original-spotify-url-error" role="status" className="text-sm text-red-300 empty:hidden">{linkErrors[ORIGINAL]}</p>
                       </div>
 
                       <div className="grid gap-4 sm:grid-cols-2">
@@ -248,14 +343,14 @@ export default function CreatePage() {
 
                     {/* Metadata Visualizer */}
                     {originalMetadata.albumArtUrl && (
-                      <div className="flex items-center gap-4 rounded-2xl bg-slate-950/70 border border-slate-800/70 p-3.5 animate duration-300">
+                      <div className="flex items-center gap-4 rounded-2xl bg-slate-950/70 border border-slate-800/70 p-3.5 transition-[opacity,scale] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] starting:opacity-0 starting:scale-[0.97] motion-reduce:starting:scale-100">
                         <div className="relative group shrink-0">
                           <img
                             src={originalMetadata.albumArtUrl}
                             alt={originalMetadata.albumName}
                             className="h-16 w-16 rounded-xl object-cover shadow-lg border border-slate-850"
                           />
-                          <FaCompactDisc className="absolute -bottom-1 -right-1 text-slate-400 bg-slate-950 rounded-full text-base p-0.5 animate-spin duration-10000" />
+                          <FaCompactDisc className="absolute -bottom-1 -right-1 text-slate-400 bg-slate-950 rounded-full text-base p-0.5 animate-[spin_10s_linear_infinite] motion-reduce:animate-none" />
                         </div>
                         <div className="overflow-hidden leading-tight flex-1">
                           <p className="text-xs uppercase tracking-wider text-slate-400">Spotify Metadata</p>
@@ -263,18 +358,6 @@ export default function CreatePage() {
                           <p className="text-xs text-slate-300 truncate mt-0.5">
                             Album: <span className="font-medium text-slate-200">{originalMetadata.albumName}</span> • Release: <span className="font-medium text-slate-200">{originalMetadata.releaseYear}</span>
                           </p>
-                          {originalMetadata.popularity !== undefined && (
-                            <div className="flex items-center gap-2 mt-1.5">
-                              <span className="text-[10px] text-slate-400 uppercase">Popularity</span>
-                              <div className="h-1.5 w-24 bg-slate-800 rounded-full overflow-hidden">
-                                <div
-                                  className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full"
-                                  style={{ width: `${originalMetadata.popularity}%` }}
-                                />
-                              </div>
-                              <span className="text-[10px] font-semibold text-emerald-400">{originalMetadata.popularity}%</span>
-                            </div>
-                          )}
                         </div>
                       </div>
                     )}
@@ -296,9 +379,9 @@ export default function CreatePage() {
 
                 <div className="space-y-5">
                   {connectedSongs.map((song, index) => {
-                    const isLoading = songLoadingStates[song.id] || false;
+                    const isLoading = lookupLoading[song.id] || false;
                     return (
-                      <Card key={song.id} className="border border-slate-800/80 bg-slate-900/80 shadow-xl">
+                      <Card key={song.id} className="border border-slate-800/80 bg-slate-900/80 shadow-xl transition-[opacity,translate] duration-250 ease-[cubic-bezier(0.23,1,0.32,1)] starting:opacity-0 starting:translate-y-2 motion-reduce:starting:translate-y-0">
                         <CardHeader className="flex flex-col gap-4 border-b border-slate-800/70 pb-4 sm:flex-row sm:items-start sm:justify-between">
                           <div>
                             <p className="text-sm font-semibold uppercase tracking-[0.24em] text-slate-300">
@@ -309,8 +392,10 @@ export default function CreatePage() {
                             type="button"
                             variant="outline"
                             size="sm"
-                            className="text-white bg-red-500 hover:bg-red-800 hover:text-white cursor-pointer border-slate-700 hover:border-slate-500 animate duration-300"
+                            className="text-white bg-red-500 hover:bg-red-800 hover:text-white cursor-pointer border-slate-700 hover:border-slate-500 transition-[background-color,border-color,color,scale] duration-150 ease-out active:scale-[0.97] active:transform-none! motion-reduce:active:scale-100"
                             onClick={() => removeSong(song.id)}
+                            disabled={connectedSongs.length === 1}
+                            title={connectedSongs.length === 1 ? "A graph needs at least one connected song" : undefined}
                           >
                             Remove
                           </Button>
@@ -333,7 +418,7 @@ export default function CreatePage() {
                                     key={type}
                                     type="button"
                                     onClick={() => handleRelationshipType(song.id, type)}
-                                    className={`rounded-full border px-3 py-2 text-sm font-semibold transition ${isActive
+                                    className={`rounded-full border px-3 py-2 text-sm font-semibold transition-[background-color,border-color,color,scale] duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100 ${isActive
                                       ? type === "sample"
                                         ? "border-cyan-400 bg-cyan-500/10 text-cyan-200"
                                         : type === "interpolation"
@@ -350,22 +435,21 @@ export default function CreatePage() {
                           </fieldset>
 
                           <div className="grid gap-4">
-                            <div className="grid gap-2">
+                            <div className="grid gap-2" onBlur={() => checkLink(song.id, song.spotifyUrl)}>
                               <label htmlFor={`connected-url-${song.id}`} className="text-sm font-medium text-slate-200 flex items-center gap-2">
                                 Spotify URL {isLoading && <FaSpinner className="animate-spin text-cyan-400 text-xs" />}
                               </label>
                               <Input
                                 id={`connected-url-${song.id}`}
                                 value={song.spotifyUrl}
-                                onChange={(event) => {
-                                  const val = event.target.value;
-                                  handleSongChange(song.id, "spotifyUrl", val);
-                                  handleConnectedUrlFetch(song.id, val);
-                                }}
+                                onChange={(event) => handleConnectedUrl(song.id, event.target.value)}
+                                aria-invalid={Boolean(linkErrors[song.id])}
+                                aria-describedby={`connected-url-error-${song.id}`}
                                 placeholder="https://open.spotify.com/track/..."
                                 autoComplete="off"
                                 required
                               />
+                              <p id={`connected-url-error-${song.id}`} role="status" className="text-sm text-red-300 empty:hidden">{linkErrors[song.id]}</p>
                             </div>
 
                             <div className="grid gap-4 sm:grid-cols-2">
@@ -401,14 +485,14 @@ export default function CreatePage() {
 
                           {/* Metadata Visualizer */}
                           {song.albumArtUrl && (
-                            <div className="flex items-center gap-4 rounded-2xl bg-slate-950/70 border border-slate-800/70 p-3.5 animate duration-300">
+                            <div className="flex items-center gap-4 rounded-2xl bg-slate-950/70 border border-slate-800/70 p-3.5 transition-[opacity,scale] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] starting:opacity-0 starting:scale-[0.97] motion-reduce:starting:scale-100">
                               <div className="relative shrink-0">
                                 <img
                                   src={song.albumArtUrl}
                                   alt={song.albumName}
                                   className="h-14 w-14 rounded-xl object-cover border border-slate-800"
                                 />
-                                <FaCompactDisc className="absolute -bottom-1 -right-1 text-slate-400 bg-slate-950 rounded-full text-sm p-0.5 animate-spin duration-10000" />
+                                <FaCompactDisc className="absolute -bottom-1 -right-1 text-slate-400 bg-slate-950 rounded-full text-sm p-0.5 animate-[spin_10s_linear_infinite] motion-reduce:animate-none" />
                               </div>
                               <div className="overflow-hidden leading-tight flex-1">
                                 <p className="text-[10px] uppercase tracking-wider text-slate-400">Spotify Metadata</p>
@@ -425,16 +509,30 @@ export default function CreatePage() {
                   })}
                 </div>
                 <div className="flex justify-between flex-col gap-4 sm:flex-row">
-                  <Button type="button" variant="secondary" size="lg" className="w-80 rounded-full cursor-pointer justify-center bg-cyan-500 text-slate-950 hover:bg-cyan-800 transition duration-300" onClick={addSong}>
+                  <Button type="button" variant="secondary" size="lg" className="w-80 rounded-full cursor-pointer justify-center bg-cyan-500 text-slate-950 hover:bg-cyan-800 transition-[background-color,color,scale] duration-150 ease-out active:scale-[0.97] active:transform-none! motion-reduce:active:scale-100" onClick={addSong} disabled={connectedSongs.length >= MAX_CONNECTED_SONGS}>
                     + Add Another Song
                   </Button>
                   <Button
                     type="submit"
+                    disabled={isSaving}
                     variant="custom"
                     size="lg"
-                    className="rounded-full bg-cyan-500 px-8 py-3 font-semibold text-slate-950 cursor-pointer hover:bg-cyan-300 transition duration-300"
+                    className="rounded-full bg-cyan-500 px-8 py-3 font-semibold text-slate-950 cursor-pointer hover:bg-cyan-300 transition-[background-color,color,scale] duration-150 ease-out active:scale-[0.97] active:transform-none! motion-reduce:active:scale-100"
                   >
-                    Create Visualization
+                    <span className="grid" aria-live="polite">
+                      <span
+                        className={`[grid-area:1/1] transition-[opacity,filter] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:blur-none ${isSaving ? "opacity-0 blur-[2px]" : "opacity-100 blur-0"}`}
+                        aria-hidden={isSaving}
+                      >
+                        Create Visualization
+                      </span>
+                      <span
+                        className={`[grid-area:1/1] transition-[opacity,filter] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:blur-none ${isSaving ? "opacity-100 blur-0" : "opacity-0 blur-[2px]"}`}
+                        aria-hidden={!isSaving}
+                      >
+                        Saving…
+                      </span>
+                    </span>
                   </Button>
                 </div>
               </section>
@@ -457,7 +555,10 @@ export default function CreatePage() {
                 <Card className="border border-slate-800/80 bg-slate-900/80 shadow-xl">
                   <CardContent className="space-y-4 py-5">
                     <div className="rounded-3xl border border-slate-800/70 bg-slate-950/90 px-4 py-4 text-sm text-slate-300">
-                      <div className="font-medium text-slate-100">Distant Lover — Marvin Gaye</div>
+                      <div className="font-medium text-slate-100 break-words">
+                        {originalTitle.trim() || "Your original song"}
+                        {originalArtist.trim() && ` — ${originalArtist.trim()}`}
+                      </div>
                       <div className="mt-2 text-sm text-slate-400">
                         1 original · {totalCounts.sample} sample · {totalCounts.interpolation} interpolation · {totalCounts.parody} parody
                       </div>
@@ -515,6 +616,6 @@ export default function CreatePage() {
           </aside>
         </div>
       </section>
-    </main>
+    </div>
   );
 }
