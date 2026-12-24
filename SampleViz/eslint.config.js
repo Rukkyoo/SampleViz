@@ -6,7 +6,8 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  // lightswind is a vendored component library; the .d.ts files describe its plain-JS helpers.
+  globalIgnores(['dist', 'src/components/lightswind', '**/*.d.ts']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
