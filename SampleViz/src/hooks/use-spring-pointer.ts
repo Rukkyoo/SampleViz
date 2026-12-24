@@ -3,8 +3,7 @@ import gsap from "gsap";
 
 type Layer = { ref: RefObject<HTMLElement | null>; depth: number };
 
-// Moves each layer toward the pointer on a damped spring, driven by GSAP's ticker.
-// Only for fine pointers, only while the area is on screen, and never under reduced motion.
+// Moves each layer toward a fine pointer on a damped spring, only while on screen and never under reduced motion.
 export function useSpringPointer(area: RefObject<HTMLElement | null>, layers: Layer[], disabled: boolean) {
     useEffect(() => {
         const el = area.current;
@@ -54,7 +53,6 @@ export function useSpringPointer(area: RefObject<HTMLElement | null>, layers: La
             el.removeEventListener("pointermove", onMove);
             el.removeEventListener("pointerleave", onLeave);
         };
-        // Layers are fixed refs for the lifetime of the page.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- layers are fixed refs for the lifetime of the page
     }, [area, disabled]);
 }

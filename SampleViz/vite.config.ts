@@ -4,8 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { Readable } from 'node:stream'
 import type { ReadableStream } from 'node:stream/web'
 
-// https://vite.dev/config/
-// Dev-only routes that run the same files Vercel deploys from api/, so local and production share one implementation.
+// Dev-only routes that run the same API files Vercel deploys.
 const devApiRoutes = [
   { pattern: /^\/api\/auth\/./, file: '/api/auth.ts' },
   { pattern: /^\/api\/visualizations\/claim$/, file: '/api/visualizations/claim.ts' },

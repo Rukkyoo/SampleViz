@@ -16,8 +16,7 @@ export interface StoredSong {
   spotifyId?: string;
 }
 
-// One saved visualization. `_id` is the original song's client-generated id, so saving the same
-// visualization twice (for example during the localStorage import) updates it instead of duplicating it.
+// `_id` is the original song's client-generated id, so saving a graph again updates it.
 export interface VisualizationDoc {
   _id: string;
   ownerId: string;

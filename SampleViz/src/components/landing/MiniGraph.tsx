@@ -1,7 +1,6 @@
 import type { RelationshipType } from "../../types/song";
 
-// A small static family tree for cards: the original on the left, the songs that used it on the right. As a
-// chain, each song comes from the one before it instead.
+// A small static tree for cards: every song branches off the original, or off the one before it as a chain.
 export function MiniGraph({ types, chain = false, className = "" }: { types: RelationshipType[]; chain?: boolean; className?: string }) {
     if (chain) {
         const points = [0, ...types].map((_, i) => ({ x: 24 + (i * 192) / types.length, y: i % 2 ? 36 : 84 }));

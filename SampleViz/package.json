@@ -8,20 +8,17 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "tsx --test tests/*.test.ts",
-    "chat": "tsx api/chat.ts"
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.17",
     "@ai-sdk/react": "^4.0.34",
-    "@google/genai": "^2.12.0",
     "@gsap/react": "^2.1.2",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
     "@tailwindcss/vite": "^4.3.0",
     "@tsparticles/engine": "^4.1.2",
     "@tsparticles/react": "^4.1.2",
-    "@tsparticles/slim": "^4.1.2",
     "@types/react-syntax-highlighter": "^15.5.13",
     "@vercel/og": "^1.4.0",
     "@xyflow/react": "^12.11.0",
@@ -30,7 +27,6 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cobe": "^2.0.1",
-    "dotenv": "^17.4.2",
     "embla-carousel-react": "^8.6.0",
     "framer-motion": "^12.40.0",
     "gsap": "^3.15.0",
@@ -56,9 +52,7 @@
     "tailwind-merge": "^3.6.0",
     "tailwindcss": "^4.3.0",
     "three": "^0.184.0",
-    "uuid": "^14.0.0",
-    "zod": "^4.4.3",
-    "zustand": "^5.0.14"
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -67,12 +61,10 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.1",
-    "axe-core": "^4.14.0",
     "eslint": "^10.3.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.2",
     "globals": "^17.6.0",
-    "playwright": "^1.64.1",
     "tsx": "^4.23.1",
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.59.2",

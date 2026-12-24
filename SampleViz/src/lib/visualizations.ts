@@ -70,8 +70,7 @@ export async function claimBrowserVisualizations(): Promise<void> {
   localStorage.removeItem(OWNER_KEY);
 }
 
-// Visualizations used to live only in this browser's localStorage. Copy any that are still there into
-// the database once, then clear them. Saving is an upsert by id, so an interrupted import can safely re-run.
+// Moves graphs from the old localStorage format into the account; safe to run again if interrupted.
 export async function importLocalVisualizations(): Promise<void> {
   let stored: string | null;
   try {

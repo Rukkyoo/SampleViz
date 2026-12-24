@@ -5,8 +5,7 @@ const escapeHtml = (value: string) =>
 
 const shorten = (value: string, max: number) => (value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value);
 
-// Puts one graph's title, description and preview image into the app's index.html. Chat apps and social sites
-// read these tags without running the app's JavaScript.
+// Adds a graph's preview tags to index.html, because chat apps read them without running JavaScript.
 export function withShareMeta(html: string, doc: VisualizationDoc, origin: string, shareId: string) {
   const { original, connectedSongs } = doc;
   const title = `${shorten(original.songTitle, 80)} by ${shorten(original.artistName, 60)}: sample family tree`;

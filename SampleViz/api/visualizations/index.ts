@@ -16,8 +16,7 @@ export async function GET(request: Request) {
   }
 }
 
-// POST /api/visualizations: save a visualization. Saving one that already exists (same original id,
-// same owner) updates it, which keeps saving safe to retry.
+// POST /api/visualizations: save a graph, or update it if the caller already has one with this id.
 export async function POST(request: Request) {
   try {
     const ownerId = await getUserId(request);

@@ -6,8 +6,7 @@ import { getVisualizations } from "../_lib/mongodb.js";
 // Must stay a UUID: account ids are not UUIDs, so nobody can use this to take over another account's graphs.
 const claimInput = z.object({ ownerId: z.uuid() });
 
-// POST /api/visualizations/claim: before there were accounts, graphs belonged to a random id kept in the
-// browser. Whoever holds that id can move its graphs into their account.
+// POST /api/visualizations/claim: move graphs from before accounts, owned by a random browser id, into the account.
 export async function POST(request: Request) {
   try {
     const userId = await getUserId(request);

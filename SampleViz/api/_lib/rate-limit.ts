@@ -1,5 +1,4 @@
-// Best-effort limit held in memory. Each server instance counts separately, so this slows down casual
-// abuse but is not a hard cap: add a Vercel Firewall rate-limit rule on /api/chat for that.
+// Best effort only: each server instance counts in its own memory.
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_REQUESTS = 20;
 const MAX_TRACKED_CLIENTS = 5000;

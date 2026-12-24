@@ -6,8 +6,7 @@ import { getVisualizations } from "../_lib/mongodb.js";
 
 const shareInput = z.object({ id: z.string().min(1).max(100), shared: z.boolean() });
 
-// POST /api/visualizations/share: turn the public link of one of the caller's graphs on or off. Turning it off
-// and on again gives a new link, so the old one stays dead.
+// POST /api/visualizations/share: turn a graph's public link on or off; turning it on again gives a new link.
 export async function POST(request: Request) {
   try {
     const ownerId = await getUserId(request);

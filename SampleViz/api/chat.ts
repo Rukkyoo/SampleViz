@@ -98,8 +98,7 @@ Rules:
       },
     });
 
-    // useChat on the client reads UI message parts (message.parts), which
-    // requires the UI message stream protocol, not a plain text stream.
+    // useChat needs the UI message stream, not plain text.
     return result.toUIMessageStreamResponse();
   } catch (error) {
     console.error("Chat API error:", error);

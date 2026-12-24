@@ -1,5 +1,4 @@
-/* Landing page. Built from the Create and My Viz pages' own values: slate-950 page, slate-900/80 cards,
-   cyan accent, and the app's relationship colors (sample cyan, interpolation violet, parody amber). */
+/* Landing page, built from the Create and My Viz pages' own colors */
 :root {
   --sv-ground: #020617;            /* slate-950 */
   --sv-card: rgb(15 23 42 / 0.8);  /* slate-900/80 */

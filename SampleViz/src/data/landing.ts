@@ -1,8 +1,6 @@
 import type { RelationshipType } from "../types/song";
 
-// All landing page copy and song data lives here so it can change without touching markup.
-// Every connection below is a documented one. No album art is bundled: nodes show a
-// generated record label. Add `albumArtUrl` to a song to show its real cover instead.
+// All landing page copy and song data; every connection here should be a documented one.
 
 export interface GraphSong {
   id: string;

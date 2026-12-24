@@ -2,8 +2,7 @@ import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { getClient, getDb } from "./mongodb.js";
 
-// Google only accepts logins that return to an address registered with it, so this is one fixed address
-// per environment: the live site on Vercel, the dev server otherwise. BETTER_AUTH_URL overrides both.
+// Google only returns logins to registered addresses, so each environment has one fixed address.
 function baseURL() {
   if (process.env.BETTER_AUTH_URL) return process.env.BETTER_AUTH_URL;
   const live = process.env.VERCEL_PROJECT_PRODUCTION_URL;

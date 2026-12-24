@@ -104,8 +104,7 @@ export default function CreatePage() {
     { sample: 0, interpolation: 0, parody: 0 } as Record<RelationshipType, number>,
   );
 
-  // Fill in a song's details from its Spotify link. `apply` gets the metadata that belongs to the current
-  // link (cleared while there is none), plus the title and artist once the track is found.
+  // Fills in a song from its Spotify link, clearing the previous link's details first.
   const lookUpTrack = async (
     key: string,
     url: string,

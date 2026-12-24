@@ -128,9 +128,7 @@ test("chat refuses bad requests and then limits the caller", async () => {
   assert.ok(Number(limited.headers.get("retry-after")) > 0);
 });
 
-// Placeholder settings: with no login cookie these requests are refused without needing the database.
-// The login library still tries to set up its indexes there and logs that it could not, which is expected; the
-// short timeout keeps that from holding up the test run for 30 seconds.
+// Placeholder settings with a short timeout: the logged errors about database indexes are expected.
 test("graphs can't be saved, read, deleted or claimed without logging in", async () => {
   process.env.MONGODB_URI = "mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=200";
   process.env.BETTER_AUTH_SECRET = "a-placeholder-secret-that-is-only-used-by-tests";

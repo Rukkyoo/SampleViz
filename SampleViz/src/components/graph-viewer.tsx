@@ -154,8 +154,7 @@ function buildEdges({ original, connectedSongs }: SavedVizPayload): Edge[] {
 
 type OpenDialog = { mode: "add" | "edit"; song: AnySong };
 
-// The graph and the historian side by side. With `onChange` the visitor can add, edit and remove songs; it
-// rejects when the change couldn't be saved.
+// The graph beside the historian; `onChange` makes it editable and rejects when a change can't be saved.
 export function GraphViewer({ payload, onChange }: { payload: SavedVizPayload; onChange?: (payload: SavedVizPayload) => Promise<void> }) {
     const [view, setView] = useState<GraphView>("tree");
     const layout = useMemo(() => buildNodes(payload, view), [payload, view]);

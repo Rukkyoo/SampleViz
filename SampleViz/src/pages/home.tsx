@@ -38,8 +38,7 @@ export default function HomePage() {
             // Hero: the headline paints at once (it is the LCP); the rest settles in below it.
             gsap.from("[data-intro]", { opacity: 0, y: 16, duration: 0.7, stagger: 0.06, delay: 0.25, ease: "power3.out" });
 
-            // Below the fold: everything marked data-reveal settles in once, when it reaches the viewport.
-            // Set up after the first paint so measuring these elements never delays the headline.
+            // Reveals each data-reveal element once on scroll, set up after first paint so it can't delay the headline.
             const setup = contextSafe!(() => {
                 const items = gsap.utils.toArray<HTMLElement>("[data-reveal]");
                 // Opacity only, never visibility: unrevealed content must stay reachable by keyboard.
