@@ -31,6 +31,20 @@ const songFields = {
   spotifyId: text(100).optional(),
 };
 
+// Following parentId from any song must end at the original, never at a missing song or in a loop.
+function isFamilyTree(songs: { id: string; parentId?: string }[]) {
+  const parents = new Map(songs.map((song) => [song.id, song.parentId]));
+  if (parents.size !== songs.length) return false;
+  return songs.every((song) => {
+    let parent = song.parentId;
+    for (let steps = 0; parent !== undefined; steps++) {
+      if (!parents.has(parent) || steps >= songs.length) return false;
+      parent = parents.get(parent);
+    }
+    return true;
+  });
+}
+
 // Mirrors SavedVizPayload in src/types/song.ts.
 export const visualizationInput = z.object({
   original: z.object({ id: text(100).min(1), ...songFields }),
@@ -38,12 +52,14 @@ export const visualizationInput = z.object({
     .array(
       z.object({
         id: text(100).min(1),
+        parentId: text(100).min(1).optional(),
         relationshipType: z.enum(["sample", "interpolation", "parody"]),
         ...songFields,
       }),
     )
     .min(1)
-    .max(50),
+    .max(50)
+    .refine(isFamilyTree, "Every song must lead back to the original."),
 });
 
 // The shape the frontend works with: SavedVizPayload plus when it was saved.

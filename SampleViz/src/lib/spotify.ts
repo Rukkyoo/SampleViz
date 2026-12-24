@@ -1,4 +1,4 @@
-import type { SpotifyTrack, SpotifyErrorResponse } from "../types/song";
+import type { SongEntry, SpotifyTrack, SpotifyErrorResponse } from "../types/song";
 
 export function getSpotifyTrackId(url: string): string | null {
   // Matches web links, including localized ones (/intl-de/track/...), and spotify:track: URIs.
@@ -99,6 +99,30 @@ export async function getTrackDetails(trackId: string): Promise<SpotifyTrack> {
   }
 
   return response.json() as Promise<SpotifyTrack>;
+}
+
+// What a Spotify lookup fills in, apart from the title and artist.
+export type TrackMetadata = Pick<SongEntry, "albumName" | "albumArtUrl" | "releaseYear" | "durationMs" | "spotifyId">;
+
+export const noTrackMetadata: TrackMetadata = {
+  albumName: undefined,
+  albumArtUrl: undefined,
+  releaseYear: undefined,
+  durationMs: undefined,
+  spotifyId: undefined,
+};
+
+export async function getSongDetails(trackId: string): Promise<TrackMetadata & { artistName: string; songTitle: string }> {
+  const track = await getTrackDetails(trackId);
+  return {
+    artistName: track.artists.map((a) => a.name).join(", "),
+    songTitle: track.name,
+    albumName: track.album?.name,
+    albumArtUrl: track.album?.images?.[1]?.url || track.album?.images?.[0]?.url,
+    releaseYear: track.album?.release_date?.substring(0, 4),
+    durationMs: track.duration_ms,
+    spotifyId: track.id,
+  };
 }
 
 export async function searchTracks(query: string): Promise<SpotifyTrack[]> {

@@ -44,6 +44,7 @@ On Vercel, add the same settings as environment variables. The Spotify values ar
 ## Good to know
 
 - Anyone can create and explore a graph. Saving it needs a Google login; until then it only lasts as long as the browser tab.
+- Any song in a graph can have songs built on it, up to 50 connected songs per graph. The timeline uses each song's year, which can be edited because Spotify sometimes gives the year of a reissue.
 - Graphs saved before accounts existed move into an account the first time someone logs in from the same browser.
 - Login works on the live site and at `http://localhost:5173`, not on Vercel preview deployments, because Google only accepts registered addresses.
 - The historian allows 20 questions per visitor every 10 minutes. The count is kept in each server's memory, so for a firm limit add a rate-limit rule for `/api/chat` in the Vercel Firewall.

@@ -6,7 +6,10 @@ import { clientFrom, secondsUntilAllowed } from "./_lib/rate-limit.js";
 const MAX_BODY_CHARS = 200_000;
 const MAX_HISTORY = 20;
 
-const song = z.object({ songTitle: z.string().max(300), artistName: z.string().max(300) });
+const song = z.object({ songTitle: z.string().max(300), artistName: z.string().max(300), releaseYear: z.string().max(10).optional() });
+
+const verbs = { sample: "samples", interpolation: "interpolates", parody: "parodies" };
+const nameOf = (s: z.infer<typeof song>) => `"${s.songTitle}" by ${s.artistName}${s.releaseYear ? ` (${s.releaseYear})` : ""}`;
 
 const chatInput = z.object({
   // Only the visitor's and the historian's turns: a caller must not be able to add system messages.
@@ -16,7 +19,13 @@ const chatInput = z.object({
   songData: z.object({
     original: song,
     connectedSongs: z
-      .array(song.extend({ relationshipType: z.enum(["sample", "interpolation", "parody"]) }))
+      .array(
+        song.extend({
+          id: z.string().max(100).optional(),
+          parentId: z.string().max(100).optional(),
+          relationshipType: z.enum(["sample", "interpolation", "parody"]),
+        }),
+      )
       .max(50),
   }),
 });
@@ -50,20 +59,27 @@ export async function POST(request: Request) {
   const { songData } = parsed.data;
   const messages = parsed.data.messages.slice(-MAX_HISTORY) as unknown as UIMessage[];
 
-  const connected = songData.connectedSongs
-    .map((s) => `"${s.songTitle}" by ${s.artistName} (${s.relationshipType})`)
-    .join(", ");
+  // One line per connection, naming both songs, so the historian can follow a sound across generations.
+  const connections = songData.connectedSongs
+    .map((s) => {
+      const parent = s.parentId && songData.connectedSongs.find((other) => other.id === s.parentId);
+      return `- ${nameOf(s)} ${verbs[s.relationshipType]} ${nameOf(parent || songData.original)}`;
+    })
+    .join("\n");
 
   const systemPrompt = `You are an expert music historian. You are analyzing sample relationships between songs.
-The user is viewing a connection graph for:
-Original Song: "${songData.original.songTitle}" by ${songData.original.artistName}
-Connected Songs: ${connected || "None"}
+The user is viewing a family tree of songs. A song can be built on another connected song, not only on the original.
+Original Song: ${nameOf(songData.original)}
+Connections:
+${connections || "None"}
+The years come from Spotify albums and can be those of a reissue.
 
 Please explain:
 1. What this relationship means (how the songs are connected, e.g., sampling, interpolation, parody).
 2. How the newer song used/sampled/interpolated the original.
 3. The historical significance of this connection.
-4. Any interesting facts or trivia about the tracks, artists, or sample itself.
+4. When a song is several generations away from the original, how the sound traveled there step by step.
+5. Any interesting facts or trivia about the tracks, artists, or sample itself.
 
 Rules:
 - If the relationship is not well-documented, clearly state so instead of making things up.

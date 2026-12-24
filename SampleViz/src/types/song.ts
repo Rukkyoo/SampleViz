@@ -1,5 +1,7 @@
 export interface SongEntry {
   id: string;
+  // The connected song this one was built on. Without it, the song was built on the original.
+  parentId?: string;
   relationshipType: RelationshipType;
   spotifyUrl: string;
   artistName: string;

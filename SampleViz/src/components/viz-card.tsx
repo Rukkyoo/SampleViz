@@ -1,5 +1,6 @@
 import { ArrowRight, Trash2 } from "lucide-react";
 import type { RelationshipType, SavedVizPayload } from "../types/song";
+import { countGenerations, songsByParent } from "../lib/family-tree";
 import { MiniGraph } from "./landing/MiniGraph";
 import { RecordCover } from "./landing/RecordCover";
 import { RelationshipPill } from "./landing/Relationship";
@@ -14,11 +15,14 @@ const types: RelationshipType[] = ["sample", "interpolation", "parody"];
 export function VizCard({ payload, onOpen, onDelete }: { payload: SavedVizPayload; onOpen: () => void; onDelete: () => void }) {
     const { original, connectedSongs } = payload;
     const more = connectedSongs.length - MAX_NAMED;
+    const generations = countGenerations(payload);
+    // The drawing has room for one generation: the songs built directly on the original.
+    const firstGeneration = songsByParent(payload).get(original.id) ?? [];
 
     return (
         <article className="sv-card sv-link-card relative has-[.viz-delete:active]:scale-100!">
             <div className="sv-tile">
-                <MiniGraph types={connectedSongs.slice(0, MAX_DRAWN).map((song) => song.relationshipType)} className="mx-auto block w-full max-w-60" />
+                <MiniGraph types={firstGeneration.slice(0, MAX_DRAWN).map((song) => song.relationshipType)} className="mx-auto block w-full max-w-60" />
             </div>
 
             <div className="mt-5 flex items-center gap-3">
@@ -45,7 +49,8 @@ export function VizCard({ payload, onOpen, onDelete }: { payload: SavedVizPayloa
 
             <p className="mt-4 line-clamp-3 text-sm text-slate-300 wrap-anywhere">
                 Lives on in {connectedSongs.slice(0, MAX_NAMED).map((song) => `“${song.songTitle}”`).join(more > 0 ? ", " : " and ")}
-                {more > 0 && ` and ${more} more`}.
+                {more > 0 && ` and ${more} more`}
+                {generations > 1 && `, across ${generations} generations`}.
             </p>
 
             <ul className="flex flex-wrap gap-2 pt-4" aria-label="Connections">

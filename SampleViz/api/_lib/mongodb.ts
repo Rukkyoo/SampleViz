@@ -3,6 +3,7 @@ import type { RelationshipType } from "../../src/types/song.js";
 
 export interface StoredSong {
   id: string;
+  parentId?: string;
   relationshipType: RelationshipType;
   spotifyUrl: string;
   artistName: string;

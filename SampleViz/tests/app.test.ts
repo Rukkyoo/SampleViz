@@ -7,6 +7,8 @@ import { POST as claim } from "../api/visualizations/claim.ts";
 import { GET as list, POST as save } from "../api/visualizations/index.ts";
 import { visualizationInput } from "../api/_lib/http.ts";
 import { secondsUntilAllowed } from "../api/_lib/rate-limit.ts";
+import { countGenerations, layOutTimeline, layOutTree, withDescendants } from "../src/lib/family-tree.ts";
+import type { SavedVizPayload } from "../src/types/song.ts";
 import { getSpotifyTrackId } from "../src/lib/spotify.ts";
 
 const ID = "11dFghVXANMlKmJXsNCbNl";
@@ -35,6 +37,47 @@ test("a visualization needs at least one connected song", () => {
     visualizationInput.safeParse({ original: song, connectedSongs: [{ ...song, relationshipType: "sample" }] }).success,
     true,
   );
+});
+
+const connected = (id: string, parentId?: string, releaseYear?: string) => ({
+  id, parentId, releaseYear, relationshipType: "sample" as const, spotifyUrl: "", artistName: "Artist", songTitle: `Song ${id}`,
+});
+const tree = (...connectedSongs: ReturnType<typeof connected>[]): SavedVizPayload => ({
+  original: { id: "root", spotifyUrl: "", artistName: "The Winstons", songTitle: "Amen, Brother", releaseYear: "1969" },
+  connectedSongs,
+});
+
+test("a family tree may be deep, but every song must lead back to the original", () => {
+  const isValid = (...songs: ReturnType<typeof connected>[]) => visualizationInput.safeParse(tree(...songs)).success;
+  assert.equal(isValid(connected("c", "b"), connected("b", "a"), connected("a")), true);
+  assert.equal(isValid(connected("a", "missing")), false);
+  assert.equal(isValid(connected("a", "a")), false);
+  assert.equal(isValid(connected("a", "b"), connected("b", "a")), false);
+  assert.equal(isValid(connected("a"), connected("a")), false);
+});
+
+test("generations and descendants follow the tree", () => {
+  const payload = tree(connected("a"), connected("b", "a"), connected("c", "b"), connected("d"));
+  assert.equal(countGenerations(payload), 3);
+  assert.equal(countGenerations(tree(connected("a"))), 1);
+  assert.deepEqual([...withDescendants(payload, "a")].sort(), ["a", "b", "c"]);
+});
+
+test("both layouts place every song without overlaps, and the timeline runs from old to new", () => {
+  const payload = tree(
+    connected("a", undefined, "1988"), connected("b", "a", "1988"), connected("c", "a", "1988"), connected("d", "b", "2020"),
+    connected("e"), connected("f", "e", "1969"), connected("g", undefined, "1995"),
+  );
+  for (const { positions } of [layOutTree(payload), layOutTimeline(payload)]) {
+    const places = [...positions.values()];
+    assert.equal(places.length, 8);
+    places.forEach((p, i) =>
+      places.slice(i + 1).forEach((q) => assert.ok(Math.abs(p.x - q.x) >= 260 || Math.abs(p.y - q.y) >= 220, JSON.stringify([p, q]))),
+    );
+  }
+  const { columns } = layOutTimeline(payload);
+  assert.deepEqual(columns.map((column) => column.label), ["1969", "1988", "1995", "2020", "Year unknown"]);
+  assert.deepEqual(columns.map((column) => column.x), columns.map((column) => column.x).sort((a, b) => a - b));
 });
 
 test("the rate limit blocks the 21st request, per client, until the window ends", () => {

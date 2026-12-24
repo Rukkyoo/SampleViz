@@ -11,7 +11,8 @@ import {
 } from "../components/lightswind/card";
 import { Input } from "../components/lightswind/input";
 import type { SongEntry, RelationshipType, SavedVizPayload } from "../types/song";
-import { getSpotifyTrackId, getTrackDetails } from "../lib/spotify";
+import { MAX_CONNECTED_SONGS } from "../lib/family-tree";
+import { getSongDetails, getSpotifyTrackId, noTrackMetadata, type TrackMetadata } from "../lib/spotify";
 import { ApiError, saveVisualization } from "../lib/visualizations";
 import { authClient } from "../lib/auth-client";
 import { getDraft, setDraft } from "../lib/draft";
@@ -20,19 +21,6 @@ import { useConfirm } from "../hooks/use-confirm";
 import { toast } from "../hooks/use-toast";
 import { FaSpinner, FaCompactDisc } from "react-icons/fa";
 
-// What a Spotify lookup fills in, apart from the title and artist.
-type TrackMetadata = Pick<SongEntry, "albumName" | "albumArtUrl" | "releaseYear" | "durationMs" | "spotifyId">;
-
-const noMetadata: TrackMetadata = {
-  albumName: undefined,
-  albumArtUrl: undefined,
-  releaseYear: undefined,
-  durationMs: undefined,
-  spotifyId: undefined,
-};
-
-// The server accepts at most this many connected songs per visualization.
-const MAX_CONNECTED_SONGS = 50;
 const ORIGINAL = "original";
 
 const createSongEntry = (): SongEntry => ({
@@ -125,7 +113,7 @@ export default function CreatePage() {
   ) => {
     latestUrl.current[key] = url;
     setLinkErrors((prev) => ({ ...prev, [key]: "" }));
-    apply(noMetadata);
+    apply(noTrackMetadata);
 
     const trackId = getSpotifyTrackId(url);
     setLookupLoading((prev) => ({ ...prev, [key]: trackId !== null }));
@@ -134,17 +122,8 @@ export default function CreatePage() {
     // The link may change again while a lookup is running; only the latest one counts.
     const isCurrent = () => latestUrl.current[key] === url;
     try {
-      const track = await getTrackDetails(trackId);
-      if (!isCurrent()) return;
-      apply({
-        artistName: track.artists.map((a) => a.name).join(", "),
-        songTitle: track.name,
-        albumName: track.album?.name,
-        albumArtUrl: track.album?.images?.[1]?.url || track.album?.images?.[0]?.url,
-        releaseYear: track.album?.release_date?.substring(0, 4),
-        durationMs: track.duration_ms,
-        spotifyId: track.id,
-      });
+      const details = await getSongDetails(trackId);
+      if (isCurrent()) apply(details);
     } catch (err) {
       console.error("Error fetching track details:", err);
       if (!isCurrent()) return;
@@ -372,7 +351,7 @@ export default function CreatePage() {
                       2. Connected Songs
                     </p>
                     <p className="mt-2 max-w-2xl text-sm text-slate-400">
-                      Add each song that samples, interpolates, or parodies the original.
+                      Add each song that samples, interpolates, or parodies the original. Once the graph opens, you can add the songs built on these too.
                     </p>
                   </div>
                 </div>
