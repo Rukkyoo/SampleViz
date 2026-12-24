@@ -1,27 +1,26 @@
-import { BrowserRouter, Routes, Route } from "react-router";
-import { Navbar } from "./components/navbar";
+import { lazy } from "react";
+import { createBrowserRouter, RouterProvider } from "react-router";
+import { Layout } from "./components/layout";
 import HomePage from "./pages/home";
-import CreatePage from "./pages/create";
-import MyVizPage from "./pages/myViz";
-import { Toaster } from "./components/lightswind/toaster";
+import NotFoundPage from "./pages/notFound";
 import "./App.css";
 
-function App() {
-  return (
-    <BrowserRouter>
-      <div className="min-h-screen bg-slate-950 text-slate-100 inter">
-        <Navbar />
-        <main>
-          <Routes>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/create" element={<CreatePage />} />
-            <Route path="/my-viz" element={<MyVizPage />} />
-          </Routes>
-        </main>
-      </div>
-      <Toaster position="top-right" />
-    </BrowserRouter>
-  );
-}
+const CreatePage = lazy(() => import("./pages/create"));
+const MyVizPage = lazy(() => import("./pages/myViz"));
 
-export default App;
+// A data router, because the Create page needs useBlocker to ask before losing a half-filled form.
+const router = createBrowserRouter([
+  {
+    element: <Layout />,
+    children: [
+      { path: "/", element: <HomePage /> },
+      { path: "/create", element: <CreatePage /> },
+      { path: "/my-viz", element: <MyVizPage /> },
+      { path: "*", element: <NotFoundPage /> },
+    ],
+  },
+]);
+
+export default function App() {
+  return <RouterProvider router={router} />;
+}
