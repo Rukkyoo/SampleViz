@@ -10,11 +10,12 @@ const SampleGraph = lazy(() => import("../components/landing/SampleGraph").then(
 import { CtaButtons } from "../components/landing/CtaButtons";
 import { createHref } from "../lib/create-href";
 import { MiniGraph } from "../components/landing/MiniGraph";
+import { RecordCover } from "../components/landing/RecordCover";
 import { RelationshipDot, RelationshipLegend, RelationshipPill } from "../components/landing/Relationship";
-import { useReducedMotion } from "../hooks/use-reduced-motion";
+import { useMediaQuery, useReducedMotion } from "../hooks/use-reduced-motion";
 import { useSpringPointer } from "../hooks/use-spring-pointer";
 import { useDocumentTitle } from "../hooks/use-document-title";
-import { amenGraph, finalCta, gallery, galleryCopy, hero, historian, relationshipCopy, threeWays, threeWaysIntro } from "../data/landing";
+import { amenGraph, familyTree, familyTreeOnPhones, finalCta, gallery, galleryCopy, hero, historian, relationshipCopy, sharing, threeWays, threeWaysIntro } from "../data/landing";
 import "../landing.css";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
@@ -25,6 +26,7 @@ export default function HomePage() {
     const graphLayer = useRef<HTMLDivElement>(null);
     const grooveLayer = useRef<HTMLDivElement>(null);
     const reduced = useReducedMotion();
+    const isWide = useMediaQuery("(min-width: 768px)");
     useDocumentTitle("SampleViz: visualize how songs sample each other");
 
     useSpringPointer(heroArea, [{ ref: graphLayer, depth: 12 }, { ref: grooveLayer, depth: 28 }], reduced);
@@ -132,6 +134,36 @@ export default function HomePage() {
                 </div>
             </section>
 
+            {/* Family trees and the timeline */}
+            <section className="sv-section" aria-labelledby="family-title">
+                <div className="sv-container">
+                    <div className="max-w-2xl space-y-4" data-reveal>
+                        <p className="sv-eyebrow">{familyTree.eyebrow}</p>
+                        <h2 id="family-title" className="sv-h2">
+                            {familyTree.title}
+                        </h2>
+                        <p className="sv-lede">{familyTree.intro}</p>
+                    </div>
+                    <div className="sv-card mt-10 p-3 sm:p-4" data-reveal>
+                        <div className="sv-panel h-90 md:h-72">
+                            <Suspense fallback={null}>
+                                <SampleGraph
+                                    key={isWide ? "timeline" : "tree"}
+                                    id="family"
+                                    songs={isWide ? familyTree.songs : familyTreeOnPhones}
+                                    links={familyTree.links}
+                                    direction={isWide ? "horizontal" : "vertical"}
+                                    timeline={isWide}
+                                    label="Example timeline of Cola Bottle Baby"
+                                    className="h-full"
+                                />
+                            </Suspense>
+                        </div>
+                        <p className="sv-caption px-1 pt-4">{familyTree.caption}</p>
+                    </div>
+                </div>
+            </section>
+
             {/* AI music historian */}
             <section className="sv-section" aria-labelledby="historian-title">
                 <div className="sv-container grid grid-cols-1 gap-10 xl:grid-cols-[1.55fr_0.95fr]">
@@ -185,6 +217,43 @@ export default function HomePage() {
                 </div>
             </section>
 
+            {/* Public links */}
+            <section className="sv-section" aria-labelledby="sharing-title">
+                <div className="sv-container grid grid-cols-1 items-center gap-10 lg:grid-cols-2 lg:gap-16">
+                    <div className="space-y-4" data-reveal>
+                        <p className="sv-eyebrow">{sharing.eyebrow}</p>
+                        <h2 id="sharing-title" className="sv-h2">
+                            {sharing.title}
+                        </h2>
+                        <p className="sv-lede">{sharing.intro}</p>
+                        <ul className="space-y-4 pt-4">
+                            {sharing.points.map((point) => (
+                                <li key={point.title}>
+                                    <h3 className="sv-h4">{point.title}</h3>
+                                    <p className="mt-1 text-sm text-slate-400">{point.text}</p>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                    <figure className="sv-card p-4 sm:p-6" data-reveal>
+                        <div className="ml-auto max-w-md space-y-2">
+                            <p className="sv-share__message">{sharing.message}</p>
+                            <div className="sv-share__preview">
+                                <div className="flex items-center gap-4 p-5 sm:gap-6 sm:p-6">
+                                    <RecordCover title={amenGraph.songs[0].title} original size={72} />
+                                    <MiniGraph types={["sample", "sample", "sample"]} className="min-w-0 flex-1" />
+                                </div>
+                                <div className="border-t border-slate-800 bg-slate-900 p-4">
+                                    <p className="font-semibold text-slate-100">{sharing.previewTitle}</p>
+                                    <p className="mt-1 text-sm text-slate-400">{sharing.previewText}</p>
+                                </div>
+                            </div>
+                        </div>
+                        <figcaption className="sv-caption pt-4">{sharing.note}</figcaption>
+                    </figure>
+                </div>
+            </section>
+
             {/* Gallery */}
             <section className="sv-section" aria-labelledby="gallery-title">
                 <div className="sv-container">
@@ -202,7 +271,7 @@ export default function HomePage() {
                             <li key={item.title} data-reveal>
                                 <Link to={createHref(item.query)} className="sv-card sv-link-card sv-tree">
                                     <div className="sv-tile">
-                                        <MiniGraph types={item.descendants.map((d) => d.type)} className="sv-tree__graph" />
+                                        <MiniGraph types={item.descendants.map((d) => d.type)} chain={item.chain} className="sv-tree__graph" />
                                     </div>
                                     <h3 className="sv-h4 mt-5">{item.title}</h3>
                                     <p className="mt-1 text-sm text-slate-400">
@@ -238,7 +307,7 @@ export default function HomePage() {
                             </h2>
                             <p className="sv-lede">{finalCta.body}</p>
                         </div>
-                        <ol className="mt-8 grid gap-4 md:grid-cols-3">
+                        <ol className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                             {finalCta.steps.map((step, i) => (
                                 <li key={step.title} className="sv-tile">
                                     <p className="sv-step__label">

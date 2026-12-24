@@ -234,6 +234,19 @@
   font-size: 0.7rem;
 }
 
+/* Year headings of a timeline, as on My Viz */
+.sv-year {
+  width: 200px;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid #334155;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 1.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #cbd5e1;
+  cursor: default;
+}
+
 /* Edges: the app's relationship colors, solid lines as on My Viz */
 .sv-edge { --sv-edge: var(--sv-sample); }
 .sv-edge--interpolation { --sv-edge: var(--sv-interpolation); }
@@ -420,6 +433,24 @@
   background: var(--sv-accent);
   color: #020617;
   font-weight: 500;
+}
+
+/* A shared link as a chat message, with the preview picture's colors */
+.sv-share__message {
+  width: fit-content;
+  margin-left: auto;
+  border-radius: 1rem;
+  padding: 0.65rem 0.9rem;
+  background: var(--sv-accent);
+  color: #020617;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.sv-share__preview {
+  border-radius: 1rem;
+  border: 1px solid #1e293b;
+  background: var(--sv-ground);
+  overflow: clip;
 }
 
 /* Focus ring in the app's cyan */

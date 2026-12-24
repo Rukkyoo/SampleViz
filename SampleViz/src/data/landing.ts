@@ -35,7 +35,7 @@ export const hero = {
   eyebrow: "Music sample relationship visualizer",
   title: "Visualize how your favorite songs are connected.",
   subtitle:
-    "Add an original song and the tracks that sampled, interpolated or parodied it. SampleViz draws the connections as an interactive graph you can rearrange, play and ask questions about.",
+    "Add an original song and the tracks that sampled, interpolated or parodied it. Then keep going with the songs built on those. SampleViz draws the family tree, so you can play it, ask about it and share it.",
   graphCaption:
     "An example graph: the Amen Break, a six-second drum solo from a 1969 B-side, and three songs built on it. Drag a song to move it.",
 };
@@ -86,10 +86,47 @@ export const threeWays: {
   },
 ];
 
+export const familyTree: {
+  eyebrow: string; title: string; intro: string; caption: string; songs: LayoutSong[]; links: GraphLink[];
+} = {
+  eyebrow: "Family trees",
+  title: "Follow a sound through the decades",
+  intro:
+    "A song that samples can be sampled too. Add songs to any song in your graph, generation after generation, then switch to the timeline to see them in order of release.",
+  caption: "An example: a 1979 funk groove becomes a Daft Punk single, and that single becomes a Kanye West hit.",
+  songs: [
+    { id: "cola", title: "Cola Bottle Baby", artist: "Edwin Birdsong", year: 1979, original: true, x: 0, y: 0 },
+    { id: "harder", title: "Harder, Better, Faster, Stronger", artist: "Daft Punk", year: 2001, x: 360, y: 50 },
+    { id: "stronger", title: "Stronger", artist: "Kanye West", year: 2007, x: 720, y: 100 },
+  ],
+  links: [
+    { from: "cola", to: "harder", type: "sample" },
+    { from: "harder", to: "stronger", type: "sample" },
+  ],
+};
+
+// The same chain running down instead of across, for phones.
+export const familyTreeOnPhones: LayoutSong[] = familyTree.songs.map((song, i) => ({ ...song, x: 0, y: i * 130 }));
+
+export const sharing = {
+  eyebrow: "Share",
+  title: "Send your graph to anyone",
+  intro: "Save a graph, press Share, and you get a public link with a preview picture of your family tree.",
+  points: [
+    { title: "No account needed to look", text: "Visitors can explore the graph, play the songs and ask the historian." },
+    { title: "Only you can change it", text: "Your edits show up on the same link the next time someone opens it." },
+    { title: "Turn it off whenever you like", text: "The link stops working, and your graph stays in your account." },
+  ],
+  message: "Look where the Amen Break ended up",
+  previewTitle: "Amen, Brother by The Winstons: sample family tree",
+  previewText: "See how it lives on in King of the Beats, Straight Outta Compton, Futurama Theme.",
+  note: "Example of a shared link in a chat. How it looks depends on the app.",
+};
+
 export const historian = {
   title: "Ask the music historian",
   intro:
-    "Every visualization you save comes with a built-in music historian. Ask it about the connections you added and it tells you the story behind them.",
+    "Every graph comes with a built-in music historian. Ask it about the connections you added and it tells you the story behind them.",
   note: "Example conversation. In the app, answers are written live for the graph you are viewing.",
   messages: [
     { role: "user" as const, text: "How is Amish Paradise connected to Stevie Wonder?" },
@@ -129,6 +166,8 @@ export const gallery: {
   rootArtist: string;
   year: number;
   descendants: { title: string; type: RelationshipType }[];
+  // Each song was built on the one before it, instead of all of them on the root.
+  chain?: boolean;
   query: string;
 }[] = [
   {
@@ -152,6 +191,7 @@ export const gallery: {
       { title: "Gangsta's Paradise", type: "interpolation" },
       { title: "Amish Paradise", type: "parody" },
     ],
+    chain: true,
     query: "Pastime Paradise",
   },
   {
@@ -212,6 +252,7 @@ export const finalCta = {
     { title: "Add the original song", text: "Paste its Spotify link and the title, artist and cover fill in." },
     { title: "Add the songs connected to it", text: "Mark each one as a sample, an interpolation or a parody." },
     { title: "Explore your graph", text: "Drag songs around, play them, and ask the historian about the connections." },
+    { title: "Grow and share it", text: "Add the songs built on those songs, then save the graph and send a public link." },
   ],
 };
 

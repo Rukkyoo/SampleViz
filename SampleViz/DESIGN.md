@@ -54,8 +54,14 @@ HERO (split frame)
 THREE WAYS (three cards: the owner's spec)
 | sampled ─────  | interpolated ── ── | parodied · · · · |
 
+FAMILY TREES (added with the feature: full-width timeline, a vertical chain on phones)
+| 1979 ───── 2001 ───── 2007                                   |
+
 HISTORIAN (asymmetric pair)
 | chat transcript (7)                 | small graph (5)  |
+
+SHARE (added with the feature: text left, a chat message with a link preview right)
+| what a public link does             | message + preview   |
 
 GALLERY (gallery wall, 4 x 2 on desktop, 1 column on phones)
 

@@ -25,11 +25,12 @@ type Direction = "horizontal" | "vertical";
 const GraphState = createContext({ armed: false, reduced: false });
 
 type SongNodeData = { song: LayoutSong; delay: number; direction: Direction; compact: boolean };
+type GraphNode = Node<SongNodeData, "song"> | Node<{ year: number }, "year">;
 type TraceEdgeData = { type: RelationshipType; delay: number };
 
 const TRACE_DURATION = 0.9;
 
-function SongNode({ data }: NodeProps<Node<SongNodeData>>) {
+function SongNode({ data }: NodeProps<Node<SongNodeData, "song">>) {
     const { armed, reduced } = useContext(GraphState);
     const { song, delay, direction, compact } = data;
     const [target, source] = direction === "horizontal" ? [Position.Left, Position.Right] : [Position.Top, Position.Bottom];
@@ -101,7 +102,11 @@ function TraceEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, tar
     );
 }
 
-const nodeTypes = { song: SongNode };
+function YearNode({ data }: NodeProps<Node<{ year: number }, "year">>) {
+    return <p className="sv-year">{data.year}</p>;
+}
+
+const nodeTypes = { song: SongNode, year: YearNode };
 const edgeTypes = { trace: TraceEdge };
 
 function FitOnResize({ target }: { target: React.RefObject<HTMLDivElement | null> }) {
@@ -123,11 +128,13 @@ interface SampleGraphProps {
     direction?: Direction;
     // "mount" traces as soon as the page loads (hero); "view" waits until the graph scrolls into view.
     intro?: "mount" | "view";
+    // Puts each song's year above it, as the timeline in My Viz does.
+    timeline?: boolean;
     label: string;
     className?: string;
 }
 
-export function SampleGraph({ id, songs, links, direction = "horizontal", intro = "view", label, className = "" }: SampleGraphProps) {
+export function SampleGraph({ id, songs, links, direction = "horizontal", intro = "view", timeline = false, label, className = "" }: SampleGraphProps) {
     // On phones, nodes shrink and the columns pull closer so the tree stays readable at full width.
     const compact = useMediaQuery("(max-width: 639px)");
     const reduced = useReducedMotion();
@@ -141,12 +148,17 @@ export function SampleGraph({ id, songs, links, direction = "horizontal", intro 
             const arrive = edgeDelay(i) + 450;
             nodeDelay.set(link.to, Math.min(nodeDelay.get(link.to) ?? Infinity, arrive));
         });
-        const initialNodes: Node<SongNodeData>[] = songs.map((song) => ({
-            id: `${id}-${song.id}`,
-            type: "song",
-            position: { x: compact ? song.x * 0.82 : song.x, y: song.y },
-            data: { song, delay: nodeDelay.get(song.id) ?? 0, direction, compact },
-        }));
+        const initialNodes = songs.flatMap((song): GraphNode[] => {
+            const x = compact ? song.x * 0.82 : song.x;
+            const node: GraphNode = {
+                id: `${id}-${song.id}`,
+                type: "song",
+                position: { x, y: song.y },
+                data: { song, delay: nodeDelay.get(song.id) ?? 0, direction, compact },
+            };
+            if (!timeline) return [node];
+            return [{ id: `${id}-year-${song.id}`, type: "year", position: { x, y: -70 }, data: { year: song.year }, draggable: false }, node];
+        });
         const edges: Edge<TraceEdgeData>[] = links.map((link, i) => ({
             id: `${id}-${link.from}-${link.to}`,
             source: `${id}-${link.from}`,
@@ -155,7 +167,7 @@ export function SampleGraph({ id, songs, links, direction = "horizontal", intro 
             data: { type: link.type, delay: edgeDelay(i) },
         }));
         return { initialNodes, edges };
-    }, [id, songs, links, direction, compact]);
+    }, [id, songs, links, direction, compact, timeline]);
 
     const [nodes, setNodes] = useState(initialNodes);
     // Start over from the new layout when the inputs change (for example crossing the phone breakpoint).
@@ -164,7 +176,7 @@ export function SampleGraph({ id, songs, links, direction = "horizontal", intro 
         setLayout(initialNodes);
         setNodes(initialNodes);
     }
-    const onNodesChange: OnNodesChange<Node<SongNodeData>> = (changes) => setNodes((current) => applyNodeChanges(changes, current));
+    const onNodesChange: OnNodesChange<GraphNode> = (changes) => setNodes((current) => applyNodeChanges(changes, current));
 
     useEffect(() => {
         const el = containerRef.current;
