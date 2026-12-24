@@ -80,10 +80,7 @@ Ask me anything about the samples!`
                                         return (
                                             <div
                                                 key={i}
-                                                className="prose prose-invert prose-sm max-w-none
-                   prose-p:my-2 prose-ul:my-2 prose-ul:pl-4 prose-li:my-0.5
-                   prose-strong:text-cyan-300 prose-headings:text-slate-100
-                   prose-a:text-cyan-400"
+                                                className={isAssistant ? "prose prose-invert prose-sm max-w-none prose-p:my-2 prose-ul:my-2 prose-ul:pl-4 prose-ol:my-2 prose-ol:pl-5 prose-li:my-0.5 prose-strong:text-cyan-300 prose-headings:text-slate-100 prose-a:text-cyan-400" : undefined}
                                             >
                                                 <ReactMarkdown remarkPlugins={[remarkGfm]}>
                                                     {part.text}
