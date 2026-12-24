@@ -1,73 +1,49 @@
-# React + TypeScript + Vite
+# SampleViz
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Visualize how songs sample, interpolate and parody each other. Add an original song and the tracks built on it, explore them as an interactive graph, and ask an AI music historian about the connections.
 
-Currently, two official plugins are available:
+Built with React, Vite, Tailwind CSS and React Flow, with API routes that run as Vercel Functions, MongoDB for storage and Gemini for the historian.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Run it locally
 
-## React Compiler
+You need Node.js 22 or later, a MongoDB database, a Spotify app, a Google AI API key and a Google OAuth client.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+1. Install the dependencies: `npm install`
+2. Create a `.env` file in this folder with the settings below.
+3. Start the app: `npm run dev`
 
-## Expanding the ESLint configuration
+| Setting | What it is for |
+|---|---|
+| `MONGODB_URI` | Database connection string. Without it, saving and My Viz return an error. |
+| `MONGODB_DB` | Optional database name. Defaults to `sampleviz`. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google login. The OAuth client must allow the redirect address `<site>/api/auth/callback/google` for the live site and for `http://localhost:5173`. |
+| `BETTER_AUTH_SECRET` | Protects login sessions. Use a long random value. Changing it logs everyone out. |
+| `BETTER_AUTH_URL` | Optional site address for logins. Defaults to the production address on Vercel and `http://localhost:5173` elsewhere. |
+| `GOOGLE_GENERATIVE_AI_API_KEY` | The AI music historian. |
+| `CLIENT_ID`, `CLIENT_SECRET` | Spotify app credentials, used to look up tracks. These are built into the browser code, so visitors can read them. |
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+On Vercel, add the same settings as environment variables. The Spotify values are read when the site is built, so redeploy after changing them.
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+## Commands
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+| Command | What it does |
+|---|---|
+| `npm run dev` | Starts the app and its API routes |
+| `npm run build` | Checks types and builds for production |
+| `npm run lint` | Checks the code style |
+| `npm test` | Runs the tests |
+| `npm run preview` | Serves the production build, without the API routes |
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+## Where things are
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+- `src/pages`: Home, Create, My Viz and the 404 page
+- `src/components/lightswind`: third-party UI components, not linted
+- `api`: the login, chat and visualization routes, used both on Vercel and by `npm run dev`
+- `tests`: automated tests
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Good to know
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+- Anyone can create and explore a graph. Saving it needs a Google login; until then it only lasts as long as the browser tab.
+- Graphs saved before accounts existed move into an account the first time someone logs in from the same browser.
+- Login works on the live site and at `http://localhost:5173`, not on Vercel preview deployments, because Google only accepts registered addresses.
+- The historian allows 20 questions per visitor every 10 minutes. The count is kept in each server's memory, so for a firm limit add a rate-limit rule for `/api/chat` in the Vercel Firewall.
