@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
-import { GlowingCards } from "../components/lightswind/glowing-cards";
-import { FaTrashAlt, FaCompactDisc, FaClock, FaFire, FaPaperPlane, FaRobot, FaUser, FaInfoCircle } from "react-icons/fa";
+import { Link, useSearchParams } from "react-router";
+import { ArrowRight, Plus } from "lucide-react";
+import { FaPaperPlane, FaRobot, FaUser, FaInfoCircle } from "react-icons/fa";
 import {
     ReactFlow,
     applyNodeChanges,
@@ -15,35 +16,29 @@ import {
     Position
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Card, CardContent, CardDescription, CardTitle } from "../components/lightswind/card";
-import type { RelationshipType, SavedVizPayload } from "../types/song";
-import { formatDate } from "../lib/utils";
+import type { SavedVizPayload } from "../types/song";
+import { useDocumentTitle } from "../hooks/use-document-title";
 import { getSpotifyTrackId } from "../lib/spotify";
+import {
+    claimBrowserVisualizations,
+    deleteVisualization,
+    importLocalVisualizations,
+    listVisualizations,
+    saveVisualization,
+} from "../lib/visualizations";
+import { VizCard, VizCardSkeleton } from "../components/viz-card";
+import { MiniGraph } from "../components/landing/MiniGraph";
+import { RelationshipLegend } from "../components/landing/Relationship";
+import "../landing.css";
+import { authClient, logIn } from "../lib/auth-client";
+import { getDraft, setDraft } from "../lib/draft";
+import { useConfirm } from "../hooks/use-confirm";
+import { useDraft } from "../hooks/use-draft";
+import { toast } from "../hooks/use-toast";
 import { useChat, type UIMessage } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-
-const connectionLabels: Record<RelationshipType, string> = {
-    sample: "Sample",
-    interpolation: "Interpolation",
-    parody: "Parody",
-};
-
-const initialNodes: Node[] = [
-    { id: '1', data: { label: 'Node 1' }, position: { x: 5, y: 5 } },
-    { id: '2', data: { label: 'Node 2' }, position: { x: 5, y: 100 } },
-];
-
-const initialEdges: Edge[] = [{ id: 'e1-2', source: '1', target: '2' }];
-
-function formatDuration(ms?: number): string {
-    if (!ms) return "";
-    const totalSeconds = Math.floor(ms / 1000);
-    const minutes = Math.floor(totalSeconds / 60);
-    const seconds = totalSeconds % 60;
-    return `${minutes}:${seconds.toString().padStart(2, '0')}`;
-}
 
 // Custom ReactFlow node to render the Spotify player directly inside the graph
 function SpotifyNode({ data }: { data: { label: string; spotifyUrl?: string } }) {
@@ -83,23 +78,89 @@ const nodeTypes = {
     spotifyNode: SpotifyNode,
 };
 
-function ConnectionsModalContent({
-    payload,
-    onClose,
-    nodes,
-    edges,
-    onNodesChange,
-    onEdgesChange,
-    nodeTypes,
-}: {
-    payload: SavedVizPayload;
-    onClose: () => void;
-    nodes: Node[];
-    edges: Edge[];
-    onNodesChange: OnNodesChange;
-    onEdgesChange: OnEdgesChange;
-    nodeTypes: any;
-}) {
+function mapPayloadToFlow(payload: SavedVizPayload) {
+    const centerX = 450;
+    const originY = 60;
+    const spreadY = 380;
+    const radius = 280;
+    const originalId = payload.original.id || `orig-${Math.random().toString(36).slice(2, 9)}`;
+
+    const nodes: Node[] = [
+        {
+            id: originalId,
+            type: 'spotifyNode',
+            data: {
+                label: `${payload.original.artistName} — ${payload.original.songTitle}`,
+                spotifyUrl: payload.original.spotifyUrl
+            },
+            position: { x: centerX, y: originY },
+        },
+    ];
+
+    const len = Math.max(1, payload.connectedSongs.length);
+    payload.connectedSongs.forEach((song, i) => {
+        const angle = (len === 1 ? Math.PI / 2 : (i / (len - 1)) * Math.PI);
+        const x = Math.round(centerX + Math.cos(Math.PI - angle) * radius);
+        const y = Math.round(spreadY + Math.sin(angle) * (radius * 0.5));
+        nodes.push({
+            id: song.id,
+            type: 'spotifyNode',
+            data: {
+                label: `${song.artistName} — ${song.songTitle}`,
+                spotifyUrl: song.spotifyUrl
+            },
+            position: { x, y }
+        });
+    });
+
+    const colorFor = (type: string) =>
+        type === 'sample' ? '#06b6d4' : type === 'interpolation' ? '#8b5cf6' : '#f59e0b';
+
+    const edges: Edge[] = payload.connectedSongs.map((song) => ({
+        id: `e-${originalId}-${song.id}`,
+        source: originalId,
+        target: song.id,
+        style: { stroke: colorFor(song.relationshipType), strokeWidth: 2 },
+    } as Edge));
+
+    return { nodes, edges };
+}
+
+interface UnsavedState {
+    isLoggedIn: boolean;
+    isSaving: boolean;
+    onSave: () => void;
+}
+
+function ConnectionsModalContent({ payload, onClose, unsaved }: { payload: SavedVizPayload; onClose: () => void; unsaved?: UnsavedState }) {
+    const [initialGraph] = useState(() => mapPayloadToFlow(payload));
+    const [nodes, setNodes] = useState<Node[]>(initialGraph.nodes);
+    const [edges, setEdges] = useState<Edge[]>(initialGraph.edges);
+    const onNodesChange: OnNodesChange = useCallback((changes) => setNodes((nds) => applyNodeChanges(changes, nds)), []);
+    const onEdgesChange: OnEdgesChange = useCallback((changes) => setEdges((eds) => applyEdgeChanges(changes, eds)), []);
+
+    // Move focus into the window while it is open, and back to where it was afterwards.
+    const closeButtonRef = useRef<HTMLButtonElement>(null);
+    useEffect(() => {
+        const previouslyFocused = document.activeElement;
+        closeButtonRef.current?.focus();
+        return () => {
+            if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus();
+        };
+    }, []);
+
+    useEffect(() => {
+        const onKeyDown = (event: KeyboardEvent) => {
+            // A confirmation on top of this window handles its own Escape.
+            if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+            // Otherwise the same key press would also close the confirmation that onClose may open.
+            event.preventDefault();
+            onClose();
+        };
+        document.addEventListener("keydown", onKeyDown);
+        return () => document.removeEventListener("keydown", onKeyDown);
+    }, [onClose]);
+
     const chatContainerRef = useRef<HTMLDivElement>(null);
     const [input, setInput] = useState('');
     const [graphExpanded, setGraphExpanded] = useState(false);
@@ -142,22 +203,42 @@ Ask me any questions about the samples!`
     };
 
     const isLoading = status === 'streaming' || status === 'submitted';
+    // The reply starts as an empty message, so wait for its first words before hiding the indicator.
+    const hasText = (message?: UIMessage) => Boolean(message?.parts?.some((part) => part.type === 'text' && part.text.trim()));
+    const lastMessage = messages[messages.length - 1];
+    const isThinking = isLoading && !(lastMessage?.role === 'assistant' && hasText(lastMessage));
 
     useEffect(() => {
         if (chatContainerRef.current) {
             chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
         }
-    }, [messages]);
+    }, [messages, isThinking]);
 
     return (
-        <div className="relative h-[100dvh] sm:h-[90vh] w-full max-w-6xl rounded-none sm:rounded-3xl border-0 sm:border border-slate-800 bg-slate-900/95 shadow-2xl flex flex-col overflow-hidden animate duration-300">
+        <div role="dialog" aria-modal="true" aria-labelledby="connections-title" className="relative h-[100dvh] sm:h-[90vh] w-full max-w-6xl rounded-none sm:rounded-3xl border-0 sm:border border-slate-800 bg-slate-900/95 shadow-2xl flex flex-col overflow-hidden animate duration-300">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-800/80 px-4 py-3 sm:px-6 sm:py-4 shrink-0 bg-slate-950/40">
                 <div className="min-w-0">
-                    <h3 className="text-base sm:text-lg font-bold text-slate-100 space-grotesk truncate">Constellation Analysis</h3>
-                    <p className="text-[11px] sm:text-xs text-cyan-400">Interactive Connections &amp; Historian Chat</p>
+                    <h3 id="connections-title" className="text-base sm:text-lg font-bold text-slate-100 space-grotesk truncate">Constellation Analysis</h3>
+                    <p className={`${unsaved ? "hidden sm:block" : ""} text-[11px] sm:text-xs text-cyan-400`}>Interactive Connections &amp; Historian Chat</p>
                 </div>
+                {unsaved && (
+                    <div className="ml-auto mr-2 flex items-center gap-2 sm:mr-4 sm:gap-3">
+                        <span className="hidden rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-200 sm:inline">
+                            Not saved
+                        </span>
+                        <button
+                            type="button"
+                            onClick={unsaved.onSave}
+                            disabled={unsaved.isSaving}
+                            className="cursor-pointer whitespace-nowrap rounded-full bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-cyan-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 disabled:cursor-default disabled:opacity-60 sm:text-sm"
+                        >
+                            {unsaved.isSaving ? "Saving…" : unsaved.isLoggedIn ? "Save graph" : "Log in to save"}
+                        </button>
+                    </div>
+                )}
                 <button
+                    ref={closeButtonRef}
                     onClick={onClose}
                     className="rounded-full p-1 cursor-pointer text-slate-400 hover:text-slate-100 hover:bg-slate-800/60 transition shrink-0"
                     aria-label="Close modal"
@@ -204,7 +285,7 @@ Ask me any questions about the samples!`
                         ref={chatContainerRef}
                         className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4 scrollbar-thin scrollbar-thumb-slate-800 text-xs min-h-0"
                     >
-                        {messages.map((message: UIMessage) => {
+                        {messages.filter(hasText).map((message: UIMessage) => {
                             const isAssistant = message.role === 'assistant';
                             return (
                                 <div
@@ -241,6 +322,19 @@ Ask me any questions about the samples!`
                                 </div>
                             );
                         })}
+
+                        <div role="status">
+                            {isThinking && (
+                                <div className="flex gap-2.5 mr-auto">
+                                    <div aria-hidden="true" className="h-7 w-7 rounded-full flex items-center justify-center text-[10px] shrink-0 bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+                                        <FaRobot />
+                                    </div>
+                                    <div className="rounded-2xl px-3.5 py-2.5 bg-slate-900/90 border border-slate-800 text-slate-300">
+                                        <span className="animate-pulse motion-reduce:animate-none">Thinking…</span>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
 
                         {error && (
                             <div className="flex items-center gap-2 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 p-3">
@@ -279,299 +373,219 @@ Ask me any questions about the samples!`
 }
 
 export default function MyVizPage() {
-    const [savedPayloads, setSavedPayloads] = useState<SavedVizPayload[]>([]);
-    const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
-    const [nodes, setNodes] = useState<Node[]>(initialNodes);
-    const [edges, setEdges] = useState<Edge[]>(initialEdges);
-
-
-    const onNodesChange: OnNodesChange = useCallback(
-        (changes) => setNodes((nds) => applyNodeChanges(changes, nds)),
-        [setNodes],
-    );
-    const onEdgesChange: OnEdgesChange = useCallback(
-        (changes) => setEdges((eds) => applyEdgeChanges(changes, eds)),
-        [setEdges],
-    );
-
+    useDocumentTitle("My visualizations: SampleViz");
+    const { data: session, isPending: isSessionPending } = authClient.useSession();
+    const userId = session?.user.id ?? null;
+    // Remembers whose graphs these are, so they disappear on logout and never show for someone else.
+    const [loaded, setLoaded] = useState<{ userId: string; payloads: SavedVizPayload[]; error: string | null } | null>(null);
+    const current = loaded && loaded.userId === userId ? loaded : null;
+    const savedPayloads = current?.payloads ?? [];
+    const loadError = current?.error ?? null;
+    const isLoading = isSessionPending || (userId !== null && !current);
+    const draft = useDraft();
+    const [isSavingDraft, setIsSavingDraft] = useState(false);
+    const confirm = useConfirm();
+    // The open graph lives in the URL (?open=<id>), so the Create page can link straight to a new one.
+    const [searchParams, setSearchParams] = useSearchParams();
+    const openId = searchParams.get("open");
+    const closeGraph = async () => {
+        if (isDraftOpen) {
+            // It is being saved to the account right now, so there is nothing to ask or delete.
+            if (userId && (isLoading || isSavingDraft)) return;
+            const confirmed = await confirm({
+                title: "Close without saving?",
+                description: "This graph isn't saved to an account, so closing it deletes it.",
+                confirmLabel: "Delete graph",
+                cancelLabel: "Keep it open",
+            });
+            if (!confirmed) return;
+            setDraft(null);
+        }
+        setSearchParams({}, { replace: true });
+    };
 
     useEffect(() => {
-        const stored = localStorage.getItem("musicPayload");
-        console.log("Loaded from localStorage:", stored);
-        if (!stored) return;
-        try {
-            const parsed = JSON.parse(stored);
-            let normalized: SavedVizPayload[] = [];
-            if (Array.isArray(parsed)) {
-                normalized = parsed;
-            } else if (parsed && typeof parsed === "object") {
-                normalized = [parsed];
+        if (!userId) return;
+        let cancelled = false;
+        const load = async () => {
+            // Bring in graphs made in this browser before there were accounts, then the one waiting to be saved.
+            await claimBrowserVisualizations();
+            await importLocalVisualizations();
+            const pending = getDraft();
+            let saveError: unknown = null;
+            if (pending) await saveVisualization(pending).catch((error) => (saveError = error));
+
+            const payloads = await listVisualizations();
+            if (cancelled) return;
+            setLoaded({ userId, payloads, error: null });
+            if (!pending) return;
+            if (saveError) {
+                toast.destructive({ title: "Couldn't save your graph", description: "It's still open. Press Save graph to try again." });
+                return;
             }
-            const cleaned = normalized.map((item) => ({
-                ...item,
-                original: {
-                    ...item.original,
-                    id: item.original.id || crypto.randomUUID()
-                }
-            }));
-
-            setSavedPayloads(cleaned);
-        } catch {
-            setSavedPayloads([]);
-        }
-    }, []);
-
-    function mapPayloadToFlow(payload: SavedVizPayload) {
-        const centerX = 450;
-        const originY = 60;
-        const spreadY = 380;
-        const radius = 280;
-        const originalId = payload.original.id || `orig-${Math.random().toString(36).slice(2, 9)}`;
-
-        const nodes: Node[] = [
-            {
-                id: originalId,
-                type: 'spotifyNode',
-                data: {
-                    label: `${payload.original.artistName} — ${payload.original.songTitle}`,
-                    spotifyUrl: payload.original.spotifyUrl
-                },
-                position: { x: centerX, y: originY },
-            },
-        ];
-
-        const len = Math.max(1, payload.connectedSongs.length);
-        payload.connectedSongs.forEach((song, i) => {
-            const angle = (len === 1 ? Math.PI / 2 : (i / (len - 1)) * Math.PI);
-            const x = Math.round(centerX + Math.cos(Math.PI - angle) * radius);
-            const y = Math.round(spreadY + Math.sin(angle) * (radius * 0.5));
-            nodes.push({
-                id: song.id,
-                type: 'spotifyNode',
-                data: {
-                    label: `${song.artistName} — ${song.songTitle}`,
-                    spotifyUrl: song.spotifyUrl
-                },
-                position: { x, y }
-            });
+            setDraft(null);
+            // Keep showing the graph in the URL if the visitor came here for a different one.
+            setSearchParams((params) => (params.has("open") ? params : { open: pending.original.id }), { replace: true });
+            toast.success({ title: "Saved to your account" });
+        };
+        load().catch((error) => {
+            if (cancelled) return;
+            setLoaded({ userId, payloads: [], error: error instanceof Error ? error.message : "Couldn't load your visualizations." });
         });
+        return () => {
+            cancelled = true;
+        };
+    }, [userId, setSearchParams]);
 
-        const colorFor = (type: string) =>
-            type === 'sample' ? '#06b6d4' : type === 'interpolation' ? '#8b5cf6' : '#f59e0b';
-
-        const edges: Edge[] = payload.connectedSongs.map((song) => ({
-            id: `e-${originalId}-${song.id}`,
-            source: originalId,
-            target: song.id,
-            style: { stroke: colorFor(song.relationshipType), strokeWidth: 2 },
-        } as Edge));
-
-        return { nodes, edges };
-    }
-
-    const selectedPayload = selectedIndex !== null ? savedPayloads[selectedIndex] : null;
-
-    const handleDelete = (idToDelete: string) => {
-        const updated = savedPayloads.filter((payload) => payload.original.id !== idToDelete);
-        setSavedPayloads(updated);
-        localStorage.setItem("musicPayload", JSON.stringify(updated));
-
-        if (selectedPayload && selectedPayload.original.id === idToDelete) {
-            setSelectedIndex(null);
-        } else if (selectedIndex !== null) {
-            const newIndex = updated.findIndex((p) => p.original.id === selectedPayload?.original.id);
-            setSelectedIndex(newIndex !== -1 ? newIndex : null);
+    const saveDraft = async () => {
+        if (!draft) return;
+        setIsSavingDraft(true);
+        try {
+            if (!userId) return await logIn();
+            const saved = await saveVisualization(draft);
+            setLoaded((now) => now && { ...now, payloads: [saved, ...now.payloads.filter((p) => p.original.id !== saved.original.id)] });
+            setDraft(null);
+            setSearchParams({ open: saved.original.id }, { replace: true });
+            toast.success({ title: "Saved to your account" });
+        } catch (error) {
+            toast.destructive({
+                title: "Couldn't save your graph",
+                description: error instanceof Error ? error.message : "Check your connection and try again.",
+            });
+        } finally {
+            setIsSavingDraft(false);
         }
     };
 
+    // The graph asked for in the URL comes first; otherwise the unsaved one, if there is one.
+    const requestedPayload = savedPayloads.find((payload) => payload.original.id === openId) ?? null;
+    const isRequestedLoading = isLoading && openId !== null && openId !== draft?.original.id;
+    const isDraftOpen = draft !== null && !requestedPayload && !isRequestedLoading;
+    const selectedPayload = isDraftOpen ? draft : requestedPayload;
+
+    const handleDelete = async (payload: SavedVizPayload) => {
+        const confirmed = await confirm({
+            title: `Delete "${payload.original.songTitle}"?`,
+            description: "This deletes the graph and its connections for good.",
+            confirmLabel: "Delete graph",
+        });
+        if (!confirmed) return;
+
+        const id = payload.original.id;
+        const setPayloads = (update: (payloads: SavedVizPayload[]) => SavedVizPayload[]) =>
+            setLoaded((now) => now && { ...now, payloads: update(now.payloads) });
+        const position = savedPayloads.indexOf(payload);
+        setPayloads((payloads) => payloads.filter((p) => p.original.id !== id));
+        // Remove it right away, and put it back if the server refuses.
+        deleteVisualization(id).catch((error) => {
+            setPayloads((payloads) => payloads.toSpliced(position, 0, payload));
+            toast.destructive({
+                title: "Couldn't delete that visualization",
+                description: error instanceof Error ? error.message : "Check your connection and try again.",
+            });
+        });
+    };
+
+    const connectedCount = savedPayloads.reduce((sum, payload) => sum + payload.connectedSongs.length, 0);
+    const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
     return (
-        <main className="min-h-screen bg-slate-950 text-slate-100">
-            <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:px-8">
-                <div className="rounded-3xl border border-slate-800/80 bg-slate-900/80 p-10 shadow-xl">
-                    <div className="max-w-3xl space-y-6">
-                        <p className="text-sm uppercase tracking-[0.3em] text-cyan-300/80">My Viz</p>
-                        <h1 className="text-4xl space-grotesk font-semibold tracking-tight text-slate-50 sm:text-5xl">
-                            Your saved relationship graphs.
-                        </h1>
-                        <p className="text-base leading-8 text-slate-400 sm:text-lg">
-                            Click any card to inspect the original song and its relationship summary.
-                        </p>
+        <div className="min-h-screen bg-slate-950 text-slate-100">
+            <section className="sv-container py-10 lg:py-16">
+                <header className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+                    <div className="space-y-4">
+                        <p className="sv-eyebrow">My Viz</p>
+                        <h1 className="sv-display">Your saved graphs</h1>
                     </div>
-                </div>
-            </section>
+                    {savedPayloads.length > 0 && (
+                        <Link to="/create" className="sv-cta w-fit shrink-0">
+                            <Plus size={18} aria-hidden="true" />
+                            New graph
+                        </Link>
+                    )}
+                </header>
 
-            <section className="mx-auto max-w-6xl px-4 pb-16 sm:px-6 lg:px-8 grid grid-row-2">
-                {savedPayloads.length === 0 ? (
-                    <Card className="border border-slate-800/80 bg-slate-900/80 shadow-xl">
-                        <CardContent className="space-y-4 p-10 text-slate-300">
-                            <CardTitle className="text-white">No saved visualizations yet</CardTitle>
-                            <CardDescription>
-                                Submit the create form first, then return here to see your cards.
-                            </CardDescription>
-                        </CardContent>
-                    </Card>
+                {isLoading ? (
+                    <div className="mt-10">
+                        <p role="status" className="sr-only">Loading your graphs</p>
+                        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                            <VizCardSkeleton />
+                            <VizCardSkeleton />
+                            <VizCardSkeleton />
+                        </div>
+                    </div>
+                ) : savedPayloads.length > 0 ? (
+                    <>
+                        <div className="mt-8 flex flex-col gap-3 border-t border-slate-800/70 pt-5 sm:flex-row sm:items-center sm:justify-between">
+                            <p className="text-sm text-slate-400 tabular-nums">
+                                {plural(savedPayloads.length, "graph")}, {plural(connectedCount, "connected song")}
+                            </p>
+                            <RelationshipLegend />
+                        </div>
+                        <ul className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                            {savedPayloads.map((payload) => (
+                                <li key={payload.original.id} className="min-w-0">
+                                    <VizCard
+                                        payload={payload}
+                                        onOpen={() => setSearchParams({ open: payload.original.id })}
+                                        onDelete={() => handleDelete(payload)}
+                                    />
+                                </li>
+                            ))}
+                        </ul>
+                    </>
                 ) : (
-                    <GlowingCards className="bg-[rgba(15,23,42,0.8)]" responsive enableGlow gap="1.5rem" padding="2rem">
-                        {savedPayloads.map((payload, index) => {
-                            const connectionCounts = payload.connectedSongs.reduce(
-                                (counts, song) => {
-                                    counts[song.relationshipType] += 1;
-                                    return counts;
-                                },
-                                { sample: 0, interpolation: 0, parody: 0 } as Record<RelationshipType, number>,
-                            );
-
-                            const spotifyId = getSpotifyTrackId(payload.original.spotifyUrl);
-
-                            return (
-                                <div
-                                    key={payload.original.id}
-                                    className={`rounded-3xl w-[80vw] md:w-[40vw] border border-slate-700/80 bg-slate-950/90 p-6 flex flex-col justify-between ${selectedIndex === index ? "scale-[1.01] border-cyan-400/80 bg-slate-900/95" : " hover:border-slate-500/80"
-                                        }`}
-                                >
-                                    <div className="space-y-5 flex-1 flex flex-col justify-between">
-                                        <div className="space-y-4">
-                                            {/* Header Section with Album Artwork */}
-                                            <div className="flex items-start justify-between gap-4">
-                                                <div className="flex items-center gap-3 overflow-hidden">
-                                                    {payload.original.albumArtUrl ? (
-                                                        <div className="relative shrink-0 group">
-                                                            <img
-                                                                src={payload.original.albumArtUrl}
-                                                                alt={payload.original.albumName}
-                                                                className="h-14 w-14 rounded-xl object-cover border border-slate-800/80 shadow"
-                                                            />
-                                                            <FaCompactDisc className="absolute -bottom-1 -right-1 text-slate-400 bg-slate-950 rounded-full text-sm p-0.5 animate-spin duration-10000" />
-                                                        </div>
-                                                    ) : (
-                                                        <div className="h-14 w-14 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0">
-                                                            <FaCompactDisc className="text-slate-600 text-xl" />
-                                                        </div>
-                                                    )}
-                                                    <div className="overflow-hidden leading-tight">
-                                                        <p className="text-[10px] uppercase tracking-[0.24em] text-cyan-300/70">Original Track</p>
-                                                        <h2 className="text-lg font-bold text-slate-100 truncate mt-0.5">{payload.original.songTitle}</h2>
-                                                        <p className="text-xs text-slate-400 truncate mt-0.5">{payload.original.artistName}</p>
-                                                    </div>
-                                                </div>
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        handleDelete(payload.original.id);
-                                                    }}
-                                                    className="rounded-full p-2 cursor-pointer text-slate-500 hover:bg-slate-900 hover:text-red-400 transition shrink-0"
-                                                    title="Delete Visualization"
-                                                >
-                                                    <FaTrashAlt />
-                                                </button>
-                                            </div>
-
-                                            {/* Spotify Player Embed */}
-                                            {spotifyId && (
-                                                <div className="rounded-2xl overflow-hidden border border-slate-800/80 shadow-md bg-slate-950/30">
-                                                    <iframe
-                                                        src={`https://open.spotify.com/embed/track/${spotifyId}?utm_source=generator&theme=0`}
-                                                        width="100%"
-                                                        height="80"
-                                                        frameBorder="0"
-                                                        allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-                                                        loading="lazy"
-                                                    ></iframe>
-                                                </div>
-                                            )}
-
-                                            {/* Metadata Badges */}
-                                            {(payload.original.albumName || payload.original.releaseYear || payload.original.durationMs) && (
-                                                <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-400 bg-slate-950/40 rounded-2xl border border-slate-800/60 p-3 leading-tight">
-                                                    {payload.original.albumName && (
-                                                        <div className="col-span-2 truncate">
-                                                            <span className="text-slate-500 uppercase tracking-wider text-[9px]">Album:</span> {payload.original.albumName}
-                                                        </div>
-                                                    )}
-                                                    {payload.original.releaseYear && (
-                                                        <div>
-                                                            <span className="text-slate-500 uppercase tracking-wider text-[9px]">Released:</span> {payload.original.releaseYear}
-                                                        </div>
-                                                    )}
-                                                    {payload.original.durationMs && (
-                                                        <div className="flex items-center gap-1">
-                                                            <FaClock className="text-slate-500 text-[10px]" />
-                                                            <span>{formatDuration(payload.original.durationMs)}</span>
-                                                        </div>
-                                                    )}
-                                                    {payload.original.popularity !== undefined && (
-                                                        <div className="col-span-2 mt-1 flex items-center gap-2">
-                                                            <span className="text-slate-500 uppercase tracking-wider text-[9px] flex items-center gap-1">
-                                                                <FaFire className="text-amber-500" /> Popularity:
-                                                            </span>
-                                                            <div className="h-1.5 flex-1 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
-                                                                <div
-                                                                    className="h-full bg-emerald-500 rounded-full"
-                                                                    style={{ width: `${payload.original.popularity}%` }}
-                                                                />
-                                                            </div>
-                                                            <span className="text-[10px] font-semibold text-emerald-400">{payload.original.popularity}%</span>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            )}
-
-                                            <div className="flex items-center justify-between border-t border-slate-800/60 pt-3">
-                                                <span className="text-xs text-slate-400">
-                                                    Original · {connectionCounts.sample} sample · {connectionCounts.interpolation} interpolation · {connectionCounts.parody} parody
-                                                </span>
-                                                <button
-                                                    className="text-xs text-cyan-300 hover:text-cyan-400 cursor-pointer underline font-medium flex items-center gap-1"
-                                                    onClick={() => {
-                                                        const g = mapPayloadToFlow(payload);
-                                                        setNodes(g.nodes);
-                                                        setEdges(g.edges);
-                                                        setSelectedIndex(index);
-                                                    }}
-                                                >
-                                                    View Connections
-                                                </button>
-                                            </div>
-                                        </div>
-
-                                        <div className="mt-4 flex text-sm flex-wrap gap-2">
-                                            {(['sample', 'interpolation', 'parody'] as RelationshipType[]).map((type) => {
-                                                const present = connectionCounts[type] > 0;
-                                                if (!present) return null;
-                                                const color =
-                                                    type === 'sample'
-                                                        ? 'bg-cyan-500/10 text-cyan-200 border-cyan-500/25'
-                                                        : type === 'interpolation'
-                                                            ? 'bg-violet-500/10 text-violet-200 border-violet-500/25'
-                                                            : 'bg-amber-500/10 text-amber-200 border-amber-500/25';
-                                                return (
-                                                    <div key={type} className={`rounded-full border px-3 w-fit py-1.5 text-center font-semibold text-[11px] ${color}`}>
-                                                        {connectionLabels[type]} ({connectionCounts[type]})
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                </div>
-                            );
-                        })}
-                    </GlowingCards>
+                    <div className="sv-card mt-10 grid items-center gap-8 p-6 sm:p-10 lg:grid-cols-[1.2fr_1fr] lg:gap-16">
+                        <div className="space-y-4">
+                            <h2 className="sv-h2">
+                                {loadError ? "Your graphs didn't load" : !userId ? "Log in to see your saved graphs" : "Draw your first family tree"}
+                            </h2>
+                            <p className="sv-lede">
+                                {loadError
+                                    ? loadError
+                                    : !userId
+                                        ? "Saved graphs live in your account, so you can open them on any device. You can also create and explore a graph without logging in."
+                                        : "Add an original song and the tracks that sampled, interpolated or parodied it. Your graph is saved here."}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-3 pt-2">
+                                {loadError ? (
+                                    <button type="button" onClick={() => window.location.reload()} className="sv-cta cursor-pointer">
+                                        Try again
+                                    </button>
+                                ) : !userId ? (
+                                    <>
+                                        <button type="button" onClick={logIn} className="sv-cta cursor-pointer">
+                                            Log in with Google
+                                        </button>
+                                        <Link to="/create" className="sv-btn-secondary">
+                                            Create a graph
+                                        </Link>
+                                    </>
+                                ) : (
+                                    <Link to="/create" className="sv-cta">
+                                        Create a graph
+                                        <ArrowRight className="sv-cta__arrow" aria-hidden="true" size={18} />
+                                    </Link>
+                                )}
+                            </div>
+                            {!userId && !loadError && (
+                                <p className="sv-caption">Graphs you saved earlier in this browser move to your account when you log in.</p>
+                            )}
+                        </div>
+                        <div className="sv-tile hidden p-8 lg:block">
+                            <MiniGraph types={["sample", "interpolation", "parody"]} className="w-full" />
+                        </div>
+                    </div>
                 )}
 
                 {selectedPayload && (
                     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4">
-                        <ConnectionsModalContent
-                            payload={selectedPayload}
-                            onClose={() => setSelectedIndex(null)}
-                            nodes={nodes}
-                            edges={edges}
-                            onNodesChange={onNodesChange}
-                            onEdgesChange={onEdgesChange}
-                            nodeTypes={nodeTypes}
+                        <ConnectionsModalContent key={selectedPayload.original.id} payload={selectedPayload} onClose={closeGraph}
+                            unsaved={isDraftOpen ? { isLoggedIn: Boolean(userId), isSaving: isSavingDraft || isLoading, onSave: saveDraft } : undefined}
                         />
                     </div>
                 )}
             </section>
-        </main>
+        </div>
     );
 }
