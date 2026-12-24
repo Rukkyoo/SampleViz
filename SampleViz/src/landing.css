@@ -1,0 +1,453 @@
+/* Landing page. Built from the Create and My Viz pages' own values: slate-950 page, slate-900/80 cards,
+   cyan accent, and the app's relationship colors (sample cyan, interpolation violet, parody amber). */
+:root {
+  --sv-ground: #020617;            /* slate-950 */
+  --sv-card: rgb(15 23 42 / 0.8);  /* slate-900/80 */
+  --sv-card-border: rgb(30 41 59 / 0.8); /* slate-800/80 */
+  --sv-tile: rgb(2 6 23 / 0.9);    /* slate-950/90 */
+  --sv-ink: #f8fafc;               /* slate-50 */
+  --sv-muted: #94a3b8;             /* slate-400 */
+  --sv-accent: #06b6d4;            /* cyan-500 */
+  --sv-accent-hover: #67e8f9;      /* cyan-300 */
+  --sv-sample: #06b6d4;            /* same values as the edges on My Viz */
+  --sv-interpolation: #8b5cf6;
+  --sv-parody: #f59e0b;
+  --sv-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --sv-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1); /* shadow-xl */
+}
+
+::selection {
+  background: var(--sv-accent);
+  color: var(--sv-ground);
+}
+
+.sv-page {
+  overflow-x: clip;
+}
+
+.sv-container {
+  margin-inline: auto;
+  max-width: 80rem;
+  padding-inline: 1rem;
+}
+@media (min-width: 640px) {
+  .sv-container { padding-inline: 1.5rem; }
+}
+@media (min-width: 1024px) {
+  .sv-container { padding-inline: 2rem; }
+}
+
+/* Type: the Create page's eyebrow, Space Grotesk headings and slate-400 body */
+.sv-eyebrow {
+  font-size: 0.875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.3em;
+  color: rgb(103 232 249 / 0.8);
+}
+.sv-display {
+  font-family: "Space Grotesk", sans-serif;
+  font-weight: 600;
+  font-size: clamp(2.25rem, 1.5rem + 2.6vw, 3.75rem);
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  color: var(--sv-ink);
+  text-wrap: balance;
+}
+.sv-h2 {
+  font-family: "Space Grotesk", sans-serif;
+  font-weight: 600;
+  font-size: clamp(1.875rem, 1.5rem + 1.2vw, 2.5rem);
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  color: var(--sv-ink);
+  text-wrap: balance;
+}
+.sv-h3 {
+  font-family: "Space Grotesk", sans-serif;
+  font-weight: 600;
+  font-size: 1.25rem;
+  color: #fff;
+}
+.sv-h4 {
+  font-family: "Space Grotesk", sans-serif;
+  font-weight: 600;
+  font-size: 1.125rem;
+  color: #fff;
+}
+.sv-lede {
+  font-size: 1rem;
+  line-height: 1.75;
+  color: var(--sv-muted);
+  max-width: 36rem;
+}
+@media (min-width: 640px) {
+  .sv-lede { font-size: 1.125rem; }
+}
+.sv-caption {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--sv-muted);
+  max-width: 40rem;
+}
+
+/* Sections: one flat slate-950 page, like Create */
+.sv-hero {
+  padding-block: 2.5rem 3.5rem;
+}
+@media (min-width: 1024px) {
+  .sv-hero { padding-block: 4rem 5rem; }
+}
+.sv-section {
+  padding-block: clamp(3.5rem, 2.5rem + 3vw, 6rem);
+}
+
+/* Cards and tiles: Create's Card (slate-900/80, slate-800/80 border, shadow-xl) and its inner slate-950/90 tiles */
+.sv-card {
+  border-radius: var(--radius-lg, 0.5rem);
+  border: 1px solid var(--sv-card-border);
+  background: var(--sv-card);
+  box-shadow: var(--sv-shadow);
+}
+.sv-tile {
+  border-radius: 1rem;
+  border: 1px solid rgb(30 41 59 / 0.7);
+  background: var(--sv-tile);
+  padding: 1rem;
+}
+.sv-link-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 1.5rem;
+  transition: border-color 0.25s ease, background-color 0.25s ease, translate 0.4s var(--sv-ease), scale 0.16s var(--sv-ease);
+}
+.sv-link-card:active { scale: 0.97; }
+
+/* Hero stage */
+.sv-hero__stage {
+  position: relative;
+  height: clamp(400px, 40vw, 520px);
+  border-radius: 1rem;
+  border: 1px solid rgb(30 41 59 / 0.7);
+  background: var(--sv-tile);
+  overflow: clip;
+  isolation: isolate;
+}
+.sv-grooves {
+  position: absolute;
+  inset: -12%;
+  z-index: -1;
+  background: repeating-radial-gradient(circle at 18% 42%, transparent 0 22px, rgb(148 163 184 / 0.05) 22px 23px);
+  pointer-events: none;
+}
+.sv-panel {
+  border-radius: 1rem;
+  border: 1px solid rgb(30 41 59 / 0.7);
+  background: var(--sv-tile);
+  overflow: clip;
+}
+
+/* Graph */
+.sv-graph {
+  position: relative;
+  margin: 0;
+}
+.sv-graph .react-flow {
+  --xy-background-color: transparent;
+  background: transparent;
+}
+.sv-graph .react-flow__node {
+  cursor: grab;
+}
+.sv-graph .react-flow__node.dragging {
+  cursor: grabbing;
+}
+
+/* Nodes use My Viz's node card: slate-900/95, slate-800 border, rounded-2xl, cyan handles */
+.sv-node {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: max-content;
+  max-width: 240px;
+  padding: 0.6rem 0.9rem 0.6rem 0.6rem;
+  border-radius: 1rem;
+  border: 1px solid #1e293b;
+  background: rgb(15 23 42 / 0.95);
+  color: #e2e8f0;
+  box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+  opacity: 0;
+  scale: 0.94;
+  translate: 0 6px;
+  transition:
+    opacity 0.5s var(--sv-ease),
+    scale 0.5s var(--sv-ease),
+    translate 0.5s var(--sv-ease),
+    border-color 0.2s ease;
+}
+.sv-node[data-shown="true"] {
+  opacity: 1;
+  scale: 1;
+  translate: 0 0;
+}
+.sv-node[data-original] {
+  border-color: rgb(34 211 238 / 0.6);
+}
+@media (hover: hover) {
+  .react-flow__node:hover .sv-node {
+    border-color: #22d3ee;
+  }
+}
+.react-flow__node.dragging .sv-node {
+  scale: 1.04;
+  border-color: #22d3ee;
+}
+.sv-node__title {
+  font-weight: 700;
+  font-size: 0.875rem;
+  line-height: 1.25;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sv-node__meta {
+  display: flex;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+  color: var(--sv-muted);
+  min-width: 0;
+}
+.sv-node__year {
+  font-variant-numeric: tabular-nums;
+  color: #cbd5e1;
+}
+.sv-node--compact {
+  gap: 0.55rem;
+  max-width: 190px;
+  padding: 0.45rem 0.75rem 0.45rem 0.45rem;
+}
+.sv-node--compact .sv-node__title {
+  font-size: 0.8125rem;
+}
+.sv-node--compact .sv-node__meta {
+  font-size: 0.7rem;
+}
+
+/* Edges: the app's relationship colors, solid lines as on My Viz */
+.sv-edge { --sv-edge: var(--sv-sample); }
+.sv-edge--interpolation { --sv-edge: var(--sv-interpolation); }
+.sv-edge--parody { --sv-edge: var(--sv-parody); }
+.sv-edge__line {
+  stroke: var(--sv-edge);
+  stroke-width: 2;
+}
+
+/* Record covers */
+.sv-cover {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  background: repeating-radial-gradient(circle, #0b0b0f 0 1.5px, #18181d 1.5px 3px);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+.sv-cover__label {
+  width: 42%;
+  height: 42%;
+  border-radius: 999px;
+  background: conic-gradient(from 0deg, #cbd5e1 0 50%, #94a3b8 50% 100%);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.4);
+}
+.sv-cover[data-original] .sv-cover__label {
+  background: conic-gradient(from 0deg, #67e8f9 0 50%, #06b6d4 50% 100%);
+}
+.sv-cover--art {
+  border-radius: 0.75rem;
+  object-fit: cover;
+}
+
+/* Primary button: Create's "Create Visualization" (cyan-500, slate-950 text, hover cyan-300) */
+.sv-cta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0 1.4rem;
+  border-radius: 999px;
+  background: var(--sv-accent);
+  color: #020617;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.2s ease, scale 0.16s var(--sv-ease);
+}
+.sv-cta__arrow {
+  transition: translate 0.35s var(--sv-ease);
+}
+@media (hover: hover) {
+  .sv-cta:hover { background: var(--sv-accent-hover); }
+  .sv-cta:hover .sv-cta__arrow { translate: 4px 0; }
+}
+.sv-cta:focus-visible .sv-cta__arrow { translate: 4px 0; }
+.sv-cta:active { scale: 0.97; }
+
+/* Secondary button: Create's unselected pill (slate-700 border, slate-950/60 fill) */
+.sv-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 1.25rem;
+  border-radius: 999px;
+  border: 1px solid #334155;
+  background: rgb(2 6 23 / 0.6);
+  color: #cbd5e1;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, scale 0.16s var(--sv-ease);
+}
+@media (hover: hover) {
+  .sv-btn-secondary:hover { border-color: #64748b; background: #0f172a; color: #f1f5f9; }
+}
+.sv-btn-secondary:focus-visible { border-color: #22d3ee; color: #f1f5f9; }
+.sv-btn-secondary:active { scale: 0.97; }
+
+/* Step labels: Create's numbered section labels ("1. Original Song") */
+.sv-step__label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  color: #cbd5e1;
+}
+
+/* Link cards: the hover re-traces the card's relationship line */
+.sv-way__graph { width: 100%; height: 72px; }
+.sv-tree__graph { width: 100%; height: 84px; }
+
+.sv-mini { overflow: visible; }
+.sv-line {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.sv-line--sample { stroke: var(--sv-sample); }
+.sv-line--interpolation { stroke: var(--sv-interpolation); }
+.sv-line--parody { stroke: var(--sv-parody); }
+.sv-mini__node {
+  fill: #1e293b;
+  stroke: #475569;
+  stroke-width: 1.5;
+  transition: fill 0.25s ease, stroke 0.25s ease;
+}
+.sv-mini__node--root {
+  fill: rgb(6 182 212 / 0.2);
+  stroke: #22d3ee;
+}
+
+@keyframes sv-retrace {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+@media (hover: hover) {
+  .sv-link-card:hover { border-color: rgb(34 211 238 / 0.6); background: rgb(15 23 42 / 0.95); translate: 0 -4px; }
+  .sv-link-card:hover .sv-trace { animation: sv-retrace 0.8s var(--sv-ease); }
+  .sv-link-card:hover .sv-mini__node:not(.sv-mini__node--root) { stroke: #94a3b8; }
+  .sv-link-card:hover .sv-more__arrow { translate: 4px 0; }
+}
+.sv-link-card:focus-visible { border-color: #22d3ee; }
+.sv-link-card:focus-visible .sv-trace { animation: sv-retrace 0.8s var(--sv-ease); }
+.sv-link-card:focus-visible .sv-more__arrow { translate: 4px 0; }
+
+.sv-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: auto;
+  padding-top: 1.25rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--sv-accent-hover);
+}
+.sv-more__arrow { transition: translate 0.35s var(--sv-ease); }
+
+/* Historian chat: My Viz's chat bubbles and avatars */
+.sv-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.sv-msg {
+  display: flex;
+  gap: 0.625rem;
+  max-width: 90%;
+}
+.sv-msg--assistant { margin-right: auto; }
+.sv-msg--user { margin-left: auto; flex-direction: row-reverse; }
+.sv-msg__avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+}
+.sv-msg--assistant .sv-msg__avatar {
+  background: rgb(6 182 212 / 0.1);
+  color: #22d3ee;
+  border: 1px solid rgb(6 182 212 / 0.2);
+}
+.sv-msg--user .sv-msg__avatar {
+  background: rgb(139 92 246 / 0.1);
+  color: #a78bfa;
+  border: 1px solid rgb(139 92 246 / 0.2);
+}
+.sv-msg__bubble {
+  border-radius: 1rem;
+  padding: 0.65rem 0.9rem;
+  font-size: 0.9375rem;
+  line-height: 1.625;
+}
+.sv-msg--assistant .sv-msg__bubble {
+  background: rgb(15 23 42 / 0.9);
+  border: 1px solid #1e293b;
+  color: #e2e8f0;
+}
+.sv-msg--user .sv-msg__bubble {
+  background: var(--sv-accent);
+  color: #020617;
+  font-weight: 500;
+}
+
+/* Focus ring in the app's cyan */
+.sv-page :focus-visible {
+  outline: 2px solid #22d3ee;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sv-node {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+    transition: border-color 0.2s ease;
+  }
+  .sv-link-card,
+  .sv-btn-secondary,
+  .sv-cta,
+  .sv-cta__arrow,
+  .sv-more__arrow {
+    transition-property: background-color, border-color, color;
+  }
+  .sv-link-card:hover {
+    translate: none;
+  }
+  .sv-link-card .sv-trace,
+  .sv-link-card:hover .sv-trace,
+  .sv-link-card:focus-visible .sv-trace {
+    animation: none;
+  }
+}
