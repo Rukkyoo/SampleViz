@@ -104,10 +104,11 @@ export async function getTrackDetails(trackId: string): Promise<SpotifyTrack> {
 // What a Spotify lookup fills in, apart from the title and artist.
 export type TrackMetadata = Pick<SongEntry, "albumName" | "albumArtUrl" | "releaseYear" | "durationMs" | "spotifyId">;
 
-export const noTrackMetadata: TrackMetadata = {
+// Clears what belonged to the previous link. The year stays, like the title and artist: it is a field people
+// can fill in themselves, and the next track that is found replaces it.
+export const noTrackMetadata: Omit<TrackMetadata, "releaseYear"> = {
   albumName: undefined,
   albumArtUrl: undefined,
-  releaseYear: undefined,
   durationMs: undefined,
   spotifyId: undefined,
 };

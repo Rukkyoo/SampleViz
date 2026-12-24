@@ -41,7 +41,7 @@ interface StoredForm {
   connectedSongs: SongEntry[];
 }
 
-const hasDetails = (song: SongEntry) => Boolean(song.spotifyUrl.trim() || song.songTitle.trim() || song.artistName.trim());
+const hasDetails = (song: SongEntry) => Boolean(song.spotifyUrl.trim() || song.songTitle.trim() || song.artistName.trim() || song.releaseYear);
 
 export default function CreatePage() {
   // Left over from before a reload or a login, so nothing has to be typed again.
@@ -66,7 +66,7 @@ export default function CreatePage() {
 
   // A title that only came from a landing page example isn't the visitor's own work.
   const isDirty =
-    Boolean(originalUrl.trim() || originalArtist.trim()) ||
+    Boolean(originalUrl.trim() || originalArtist.trim() || originalMetadata.releaseYear) ||
     originalTitle.trim() !== (searchParams.get("q") ?? "").trim() ||
     connectedSongs.length > 1 ||
     connectedSongs.some(hasDetails);
@@ -141,7 +141,7 @@ export default function CreatePage() {
     lookUpTrack(ORIGINAL, url, ({ artistName, songTitle, ...metadata }) => {
       if (artistName !== undefined) setOriginalArtist(artistName);
       if (songTitle !== undefined) setOriginalTitle(songTitle);
-      setOriginalMetadata(metadata);
+      setOriginalMetadata((current) => ({ ...current, ...metadata }));
     });
   };
 
@@ -200,8 +200,9 @@ export default function CreatePage() {
         artistName: originalArtist,
         songTitle: originalTitle,
         ...originalMetadata,
+        releaseYear: originalMetadata.releaseYear || undefined,
       },
-      connectedSongs,
+      connectedSongs: connectedSongs.map((song) => ({ ...song, releaseYear: song.releaseYear || undefined })),
     };
 
     const finish = (openId?: string) => {
@@ -289,7 +290,7 @@ export default function CreatePage() {
                         <p id="original-spotify-url-error" role="status" className="text-sm text-red-300 empty:hidden">{linkErrors[ORIGINAL]}</p>
                       </div>
 
-                      <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="grid gap-4 sm:grid-cols-[1fr_1fr_7rem]">
                         <div className="grid gap-2">
                           <label htmlFor="original-song-title" className="text-sm font-medium text-slate-200">
                             Song Title
@@ -317,7 +318,27 @@ export default function CreatePage() {
                             required
                           />
                         </div>
+
+                        <div className="grid gap-2">
+                          <label htmlFor="original-year" className="text-sm font-medium text-slate-200">
+                            Year
+                          </label>
+                          <Input
+                            id="original-year"
+                            value={originalMetadata.releaseYear ?? ""}
+                            onChange={(event) => setOriginalMetadata((current) => ({ ...current, releaseYear: event.target.value }))}
+                            placeholder="e.g. 1973"
+                            inputMode="numeric"
+                            pattern="\d{4}"
+                            maxLength={4}
+                            title="Four digits, such as 1973"
+                            autoComplete="off"
+                          />
+                        </div>
                       </div>
+                      <p className="text-sm text-slate-400">
+                        The year is optional and places the song on the timeline. Spotify sometimes gives the year of a reissue, so check it.
+                      </p>
                     </div>
 
                     {/* Metadata Visualizer */}
@@ -431,7 +452,7 @@ export default function CreatePage() {
                               <p id={`connected-url-error-${song.id}`} role="status" className="text-sm text-red-300 empty:hidden">{linkErrors[song.id]}</p>
                             </div>
 
-                            <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-4 sm:grid-cols-[1fr_1fr_7rem]">
                               <div className="grid gap-2">
                                 <label htmlFor={`connected-title-${song.id}`} className="text-sm font-medium text-slate-200">
                                   Song Title
@@ -457,6 +478,23 @@ export default function CreatePage() {
                                   placeholder="e.g. Kanye West"
                                   autoComplete="off"
                                   required
+                                />
+                              </div>
+
+                              <div className="grid gap-2">
+                                <label htmlFor={`connected-year-${song.id}`} className="text-sm font-medium text-slate-200">
+                                  Year
+                                </label>
+                                <Input
+                                  id={`connected-year-${song.id}`}
+                                  value={song.releaseYear ?? ""}
+                                  onChange={(event) => handleSongChange(song.id, "releaseYear", event.target.value)}
+                                  placeholder="e.g. 2004"
+                                  inputMode="numeric"
+                                  pattern="\d{4}"
+                                  maxLength={4}
+                                  title="Four digits, such as 1973"
+                                  autoComplete="off"
                                 />
                               </div>
                             </div>
