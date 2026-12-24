@@ -1,26 +1,63 @@
-import { createGoogleGenerativeAI } from "@ai-sdk/google";
-import { streamText, convertToModelMessages } from "ai";
+import { createGoogleGenerativeAI, type GoogleLanguageModelOptions } from "@ai-sdk/google";
+import { streamText, convertToModelMessages, type UIMessage } from "ai";
+import { z } from "zod";
+import { clientFrom, secondsUntilAllowed } from "./_lib/rate-limit.js";
 
-export const config = {
-  runtime: "edge",
-};
+const MAX_BODY_CHARS = 200_000;
+const MAX_HISTORY = 20;
 
-const googleProvider = createGoogleGenerativeAI({
-  apiKey: process.env.GOOGLE_GENERATIVE_AI_API_KEY,
+const song = z.object({ songTitle: z.string().max(300), artistName: z.string().max(300) });
+
+const chatInput = z.object({
+  // Only the visitor's and the historian's turns: a caller must not be able to add system messages.
+  messages: z
+    .array(z.looseObject({ role: z.enum(["user", "assistant"]), parts: z.array(z.looseObject({ type: z.string() })) }))
+    .min(1),
+  songData: z.object({
+    original: song,
+    connectedSongs: z
+      .array(song.extend({ relationshipType: z.enum(["sample", "interpolation", "parody"]) }))
+      .max(50),
+  }),
 });
 
-export default async function handler(req: Request) {
-  if (req.method !== "POST") {
-    return new Response("Method Not Allowed", { status: 405 });
+// The chat shows an error response's body to the visitor as is, so errors are plain sentences.
+const failure = (message: string, status: number, headers: Record<string, string> = {}) =>
+  new Response(message, { status, headers: { "Content-Type": "text/plain; charset=utf-8", ...headers } });
+
+export async function POST(request: Request) {
+  const wait = secondsUntilAllowed(clientFrom(request));
+  if (wait > 0) {
+    const minutes = Math.ceil(wait / 60);
+    return failure(
+      `You've asked a lot of questions. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+      429,
+      { "Retry-After": String(wait) },
+    );
   }
 
+  let body: unknown;
   try {
-    const { messages, songData } = await req.json();
+    const raw = await request.text();
+    if (raw.length > MAX_BODY_CHARS) return failure("This conversation is too long. Close the graph and open it again to start a new one.", 413);
+    body = JSON.parse(raw);
+  } catch {
+    return failure("Request body must be JSON.", 400);
+  }
 
-    const systemPrompt = `You are an expert music historian. You are analyzing sample relationships between songs.
+  const parsed = chatInput.safeParse(body);
+  if (!parsed.success) return failure("Invalid chat request.", 400);
+  const { songData } = parsed.data;
+  const messages = parsed.data.messages.slice(-MAX_HISTORY) as unknown as UIMessage[];
+
+  const connected = songData.connectedSongs
+    .map((s) => `"${s.songTitle}" by ${s.artistName} (${s.relationshipType})`)
+    .join(", ");
+
+  const systemPrompt = `You are an expert music historian. You are analyzing sample relationships between songs.
 The user is viewing a connection graph for:
-Original Song: ${songData?.original ? `"${songData.original.songTitle}" by ${songData.original.artistName}` : 'Unknown'}
-Connected Songs: ${songData?.connectedSongs?.map((s: any) => `"${s.songTitle}" by ${s.artistName} (${s.relationshipType})`).join(', ') || 'None'}
+Original Song: "${songData.original.songTitle}" by ${songData.original.artistName}
+Connected Songs: ${connected || "None"}
 
 Please explain:
 1. What this relationship means (how the songs are connected, e.g., sampling, interpolation, parody).
@@ -33,20 +70,23 @@ Rules:
 - Format your response using clean Markdown.
 - Write in a highly informative, engaging, and professional tone.`;
 
+  try {
+    const google = createGoogleGenerativeAI({ apiKey: process.env.GOOGLE_GENERATIVE_AI_API_KEY });
     const result = streamText({
-      model: googleProvider("gemini-3.5-flash"),
+      model: google("gemini-3.5-flash"),
       system: systemPrompt,
       messages: await convertToModelMessages(messages),
+      // Less thinking before answering: the first words arrive noticeably sooner than on the default level.
+      providerOptions: {
+        google: { thinkingConfig: { thinkingLevel: "low" } } satisfies GoogleLanguageModelOptions,
+      },
     });
 
     // useChat on the client reads UI message parts (message.parts), which
     // requires the UI message stream protocol, not a plain text stream.
     return result.toUIMessageStreamResponse();
-  } catch (error: any) {
-    console.error("Vercel Edge function error:", error);
-    return new Response(JSON.stringify({ error: error.message || "Internal Server Error" }), {
-      status: 500,
-      headers: { "Content-Type": "application/json" },
-    });
+  } catch (error) {
+    console.error("Chat API error:", error);
+    return failure("Something went wrong on the server.", 500);
   }
 }

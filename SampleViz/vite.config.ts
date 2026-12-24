@@ -1,69 +1,70 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { createGoogleGenerativeAI } from '@ai-sdk/google'
-import { streamText, convertToModelMessages } from 'ai'
+import { Readable } from 'node:stream'
+import type { ReadableStream } from 'node:stream/web'
 
 // https://vite.dev/config/
+// Dev-only routes that run the same files Vercel deploys from api/, so local and production share one implementation.
+const devApiRoutes = [
+  { pattern: /^\/api\/auth\/./, file: '/api/auth.ts' },
+  { pattern: /^\/api\/visualizations\/claim$/, file: '/api/visualizations/claim.ts' },
+  { pattern: /^\/api\/chat\/?$/, file: '/api/chat.ts' },
+  { pattern: /^\/api\/visualizations\/?$/, file: '/api/visualizations/index.ts' },
+  { pattern: /^\/api\/visualizations\/[^/]+$/, file: '/api/visualizations/[id].ts' },
+];
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
+  // The API files read their settings from process.env, as they do on Vercel.
+  for (const key of [
+    'MONGODB_URI', 'MONGODB_DB', 'GOOGLE_GENERATIVE_AI_API_KEY',
+    'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'BETTER_AUTH_SECRET', 'BETTER_AUTH_URL',
+  ]) {
+    if (env[key] && !process.env[key]) process.env[key] = env[key];
+  }
   return {
     plugins: [
       react(),
       tailwindcss(),
       {
-        name: 'api-chat-middleware',
+        name: 'api-routes-dev',
         configureServer(server) {
           server.middlewares.use(async (req, res, next) => {
-            if (req.url?.startsWith('/api/chat') && req.method === 'POST') {
-              let body = '';
-              req.on('data', (chunk) => { body += chunk; });
-              req.on('end', async () => {
-                try {
-                  const { messages, songData } = JSON.parse(body);
-
-                  const google = createGoogleGenerativeAI({
-                    apiKey: env.GOOGLE_GENERATIVE_AI_API_KEY,
-                  });
-
-                  const systemPrompt = `You are an expert music historian. You are analyzing sample relationships between songs.
-The user is viewing a connection graph for:
-Original Song: ${songData?.original ? `"${songData.original.songTitle}" by ${songData.original.artistName}` : 'Unknown'}
-Connected Songs: ${songData?.connectedSongs?.map((s: any) => `"${s.songTitle}" by ${s.artistName} (${s.relationshipType})`).join(', ') || 'None'}
-
-Please explain:
-1. What this relationship means (how the songs are connected).
-2. How the newer song used/sampled/interpolated the original.
-3. The historical significance of this connection.
-4. Any interesting facts or trivia about the tracks, artists, or sample itself.
-
-Rules:
-- If the relationship is not well-documented, clearly state so instead of making things up.
-- Format your response using clean Markdown.
-- Write in a highly informative, engaging, and professional tone.`;
-
-                  const result = streamText({
-                    model: google("gemini-3.5-flash"),
-                    system: systemPrompt,
-                    messages: await convertToModelMessages(messages),
-                  });
-
-                  // v5 renamed this from pipeDataStreamToResponse ->
-                  // pipeUIMessageStreamToResponse. Must match what useChat
-                  // expects (UI message stream, i.e. message.parts).
-                  result.pipeUIMessageStreamToResponse(res);
-                } catch (err: any) {
-                  console.error("Vite chat middleware error:", err);
-                  res.writeHead(500, { 'Content-Type': 'application/json' });
-                  res.end(JSON.stringify({ error: err.message || "Internal Server Error" }));
-                }
-              });
-              return;
+            const url = new URL(req.url ?? '/', 'http://localhost');
+            const route = devApiRoutes.find((r) => r.pattern.test(url.pathname));
+            if (!route) return next();
+            try {
+              const mod = await server.ssrLoadModule(route.file);
+              const handler = mod[req.method ?? 'GET'];
+              if (typeof handler !== 'function') {
+                res.statusCode = 405;
+                return res.end();
+              }
+              const chunks: Buffer[] = [];
+              for await (const chunk of req) chunks.push(chunk as Buffer);
+              const hasBody = req.method !== 'GET' && req.method !== 'HEAD' && chunks.length > 0;
+              const headers = new Headers();
+              for (const [key, value] of Object.entries(req.headers)) {
+                if (typeof value === 'string') headers.set(key, value);
+              }
+              const response: Response = await handler(
+                new Request(url.href, { method: req.method, headers, body: hasBody ? Buffer.concat(chunks) : undefined }),
+              );
+              res.statusCode = response.status;
+              response.headers.forEach((value, key) => res.setHeader(key, value));
+              // A login sets several cookies, and the loop above would keep only the last one.
+              const cookies = response.headers.getSetCookie();
+              if (cookies.length) res.setHeader('set-cookie', cookies);
+              if (!response.body) return res.end();
+              // Stream it, so chat answers appear word by word as they do in production.
+              Readable.fromWeb(response.body as ReadableStream).on('error', (err) => res.destroy(err)).pipe(res);
+            } catch (err) {
+              next(err);
             }
-            next();
           });
-        }
-      }
+        },
+      },
     ],
     define: {
       'process.env.CLIENT_ID': JSON.stringify(env.CLIENT_ID),
