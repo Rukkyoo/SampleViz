@@ -1,24 +1,9 @@
 import type { SpotifyTrack, SpotifyErrorResponse } from "../types/song";
 
 export function getSpotifyTrackId(url: string): string | null {
-  if (!url) return null;
-  const trimmed = url.trim();
-  
-  if (trimmed.includes("spotify.com/track/")) {
-    const parts = trimmed.split("spotify.com/track/");
-    if (parts[1]) {
-      return parts[1].split("?")[0].split("/")[0].trim();
-    }
-  }
-  
-  if (trimmed.startsWith("spotify:track:")) {
-    const parts = trimmed.split("spotify:track:");
-    if (parts[1]) {
-      return parts[1].trim();
-    }
-  }
-
-  return null;
+  // Matches web links, including localized ones (/intl-de/track/...), and spotify:track: URIs.
+  const match = url.match(/(?:spotify\.com\/(?:[\w-]+\/)*track\/|^\s*spotify:track:)([A-Za-z0-9]+)/);
+  return match ? match[1] : null;
 }
 
 export async function getAccessToken(): Promise<string> {
@@ -55,7 +40,6 @@ export async function getAccessToken(): Promise<string> {
   }
 
   const data = await response.json();
-  console.log(data)
   const token = data.access_token;
   const expires = Date.now() + data.expires_in * 1000;
 
@@ -109,6 +93,7 @@ export async function getTrackDetails(trackId: string): Promise<SpotifyTrack> {
         errorMessage = errData.error.message;
       }
     } catch {
+      // The error body was not JSON: keep the status code message.
     }
     throw new Error(errorMessage);
   }
@@ -130,6 +115,7 @@ export async function searchTracks(query: string): Promise<SpotifyTrack[]> {
         errorMessage = errData.error.message;
       }
     } catch {
+      // The error body was not JSON: keep the status code message.
     }
     throw new Error(errorMessage);
   }
